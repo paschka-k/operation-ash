@@ -16,8 +16,10 @@ const ENGINE_HOLD = 0.3;       // seconds a channel keeps sounding after its las
 // of a gear; gears; fire: the rate of the firing chop per cycle of the pitch; chop: its depth.
 // whine: [loudness, Hz added at full speed] of an electric motor.
 // roll: [loudness, band Hz, metres between the joints of the pavement, depth of their knock].
+// level: the loudness of the whole voice (default 1). The scooter's electric whine is a pure tone that
+// carries; wave 16 took it down by about 13 dB (whine 0.16 -> 0.07, voice level 0.5) and its wheels by about 8.
 const ENGINE_SOUND = {
-  scooter: { engine: 0, idle: 0, top: 0, gears: 0, fire: 1, chop: 0, whine: [0.16, 950], roll: [0.12, 1700, 1.2, 0.2] },
+  scooter: { engine: 0, idle: 0, top: 0, gears: 0, fire: 1, chop: 0, whine: [0.07, 700], roll: [0.09, 1700, 1.2, 0.2], level: 0.5 },
   skate: { engine: 0, idle: 0, top: 0, gears: 0, fire: 1, chop: 0, whine: [0, 0], roll: [0.42, 700, 0.9, 0.55] },
   moto: { engine: 0.36, idle: 34, top: 105, gears: 4, fire: 0.5, chop: 0.35, whine: [0, 0], roll: [0.08, 500, 2, 0.1] },
   heavyMoto: { engine: 0.46, idle: 24, top: 68, gears: 4, fire: 0.5, chop: 0.55, whine: [0, 0], roll: [0.1, 400, 2, 0.1] },
@@ -656,7 +658,7 @@ export class AudioSys {
     const o = ch.out.gain;
     o.cancelScheduledValues(t);
     if (jump) o.setValueAtTime(0, t);
-    o.setTargetAtTime(1, t, jump ? 0.12 : 0.05);
+    o.setTargetAtTime(S.level ?? 1, t, jump ? 0.12 : 0.05);
     o.setTargetAtTime(0, t + ENGINE_HOLD, 0.08);
   }
 
