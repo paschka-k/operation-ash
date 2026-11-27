@@ -5,6 +5,12 @@
 // touches nothing per frame but two uniforms. Rain draws thin streaks along the fall, snow and
 // dust draw soft round sprites. The particles take the scene fog, cast no shadow and stay out of
 // the ambient occlusion pass.
+//
+// Shelter (wave 16): the box knows nothing of roofs, so it also rained indoors. The pipeline draws
+// the static level once from above into a height map (gr.buildShelter) and hands it over through
+// setShelter(); the vertex shader reads one texel per particle and hides everything that is lower
+// than the highest static surface over it: rooms, porches, awnings, platforms. Open ground and
+// whatever is above a roof stay as they were.
 
 import * as THREE from 'three';
 
@@ -27,6 +33,9 @@ const VERT = /* glsl */`
   uniform float uTime, uStreak, uSway, uPuffs;
   uniform vec3 uCam, uBox, uVel;
   uniform vec2 uSize;
+  uniform sampler2D uShelterMap;  // R: height of the highest static surface over each spot (m), 0 on open ground
+  uniform vec4 uShelterRect;      // x: west edge, y: north edge (z of the top row), z: 1 / width, w: 1 / depth
+  uniform float uShelterOn;
   varying vec2 vUv;
   varying float vFade, vPuff;
   void main() {
@@ -38,13 +47,25 @@ const VERT = /* glsl */`
     // wrap into the box centred on the camera
     vec3 lo = uCam - 0.5 * uBox;
     p = lo + mod(p - lo, uBox);
+    // Under a roof, a floor above or an awning nothing falls: hidden below that surface, fading over
+    // a few centimetres; the map is read with a linear filter, so the edge of a roof is soft over
+    // one texel (about 0.2 m), not over metres. Outside the map, and over open ground, no cover.
+    float cover = 1.0;
+    if (uShelterOn > 0.5) {
+      vec2 su = vec2((p.x - uShelterRect.x) * uShelterRect.z, (uShelterRect.y - p.z) * uShelterRect.w);
+      if (su.x > 0.0 && su.x < 1.0 && su.y > 0.0 && su.y < 1.0) {
+        float roof = texture2D(uShelterMap, su).r;
+        if (roof > 0.2) cover = smoothstep(roof - 0.08, roof + 0.12, p.y);
+      }
+    }
     vec3 toCam = uCam - p;
     float dist = length(toCam);
     // fade at the edges of the box and right in front of the eye, so nothing pops
     vec3 e = abs(p - uCam) / (0.5 * uBox);
-    vFade = (1.0 - smoothstep(0.75, 1.0, max(e.x, max(e.y, e.z)))) * smoothstep(0.25, 0.9, dist);
+    vFade = (1.0 - smoothstep(0.75, 1.0, max(e.x, max(e.y, e.z)))) * smoothstep(0.25, 0.9, dist) * cover;
     vPuff = step(1.0 - uPuffs, r);
     vec2 size = uSize * mix(vec2(0.7 + 0.6 * r), vec2(26.0, 26.0) * (0.6 + 0.8 * fract(r * 13.0)), vPuff);
+    size *= step(0.002, cover);   // a hidden particle collapses to nothing and costs no fragments
     vec3 world;
     if (uStreak > 0.5) {
       // a streak along the fall, turned toward the camera around that axis
@@ -81,8 +102,11 @@ const FRAG = /* glsl */`
 
 /**
  * Weather around the camera of `gr` (the render pipeline). Returns
- * {object, kind, intensity, set(kind, intensity), update(dt, camera), clear(), dispose()}.
+ * {object, kind, intensity, sheltered, set(kind, intensity), setShelter(texture, west, north, invWidth, invDepth),
+ *  update(dt, camera), clear(), dispose()}.
  * kind: 'none' | 'rain' | 'snow' | 'dust', intensity 0..1 (share of the particles drawn).
+ * setShelter hands over the height map of the static level (null takes it away); the map belongs to
+ * the pipeline, which frees it when the map of the level changes.
  */
 export function createWeather(gr) {
   const quad = new THREE.InstancedBufferGeometry();
@@ -101,6 +125,7 @@ export function createWeather(gr) {
       uTime: { value: 0 }, uStreak: { value: 0 }, uSway: { value: 0 }, uPuffs: { value: 0 },
       uCam: { value: new THREE.Vector3() }, uBox: { value: new THREE.Vector3(24, 14, 24) }, uVel: { value: new THREE.Vector3() },
       uSize: { value: new THREE.Vector2(0.02, 0.02) }, uColor: { value: new THREE.Color() }, uAlpha: { value: 0 }, uLight: { value: 1 },
+      uShelterMap: { value: null }, uShelterRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uShelterOn: { value: 0 },
     }]),
     vertexShader: VERT,
     fragmentShader: FRAG,
@@ -124,6 +149,7 @@ export function createWeather(gr) {
     object: mesh,
     kind: 'none',
     intensity: 0,
+    sheltered: false,
     /** Switch the weather. The light of the particles follows the sky fill of the current preset. */
     set(kind, intensity = 1) {
       const k = KINDS[kind];
@@ -150,6 +176,17 @@ export function createWeather(gr) {
       if (!mesh.visible) return;
       u.uTime.value = (u.uTime.value + dt) % 3600;
       u.uCam.value.copy(camera.position);
+    },
+    /**
+     * The roofs: `texture` holds in its red channel the height (m) of the highest static surface over
+     * every spot; it covers x from `west` and z from `north` downward (the top row is the north edge),
+     * 1 / invWidth metres wide and 1 / invDepth deep. null: no shelter, the box falls everywhere.
+     */
+    setShelter(texture, west = 0, north = 0, invWidth = 1, invDepth = 1) {
+      u.uShelterMap.value = texture || null;
+      u.uShelterRect.value.set(west, north, invWidth, invDepth);
+      u.uShelterOn.value = texture ? 1 : 0;
+      api.sheltered = !!texture;
     },
     clear() { api.set('none', 0); },
     dispose() {

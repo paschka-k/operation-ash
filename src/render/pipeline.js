@@ -11,12 +11,16 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { CSM } from 'three/addons/csm/CSM.js';
 import { makeDetailNormal, makeMacroNoise } from './materials.js';
 import { QUALITY } from '../config.js';
 import { gpuInfo } from '../core/gpu.js';
 import { ATMOSPHERES, atmosphereFor, sunDirection } from '../core/atmosphere.js';
+
+// The roof map of the weather (buildShelter): cells per side.
+const SHELTER_SIZE = 512;
 
 /**
  * The graphics a WebGL context runs on. The unmasked name comes from WEBGL_debug_renderer_info where
@@ -867,6 +871,99 @@ varying float vMacroUp;`)
       if (rtOut) rtOut.dispose();
     }
     return out;
+  }
+
+  /**
+   * The roofs for the weather (wave 16). The static level of `world` (its merged chunk meshes: no
+   * ground, props, bots, weapon or sky) is drawn once from straight above with a material that writes
+   * the height of the topmost surface, so a spot under a roof, a floor above, an awning or a platform
+   * reads higher than open ground. Four small passes then take away whatever is narrower than three
+   * cells (cables, lamp arms, ridge beams, antennas: no roof): a grey-scale opening, min then max
+   * along x and along y. The result stays a half float target that world/weather.js reads to hide the
+   * particles lower than the height over them. Pitched roofs and tree crowns count: this is the
+   * geometry itself, not the colliders.
+   * Five extra draws per map load, nothing per frame, no read back; only when the map has weather.
+   * clearShelter() frees the target when the map goes. Returns true when the weather got its map.
+   */
+  buildShelter(world, size = SHELTER_SIZE) {
+    const weather = this.weather;
+    if (!weather || weather.kind === 'none' || !world || !world.chunkGroup) return false;
+    this.clearShelter();
+    const r = this.renderer;
+    const chunks = world.chunkGroup, parent = chunks.parent;
+    const target = r.getRenderTarget();
+    const clearColor = r.getClearColor(new THREE.Color()), clearAlpha = r.getClearAlpha();
+    // half floats: the heights stay heights (no clamp to 0..1) and filter linearly in WebGL2
+    const make = () => new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    let a = null, b = null, ok = false;
+    try {
+      let kit = this._shelterKit;
+      if (!kit) {
+        const material = new THREE.ShaderMaterial({
+          vertexShader: 'varying float vY; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vY = w.y; gl_Position = projectionMatrix * viewMatrix * w; }',
+          fragmentShader: 'varying float vY; void main() { gl_FragColor = vec4(vY, 0.0, 0.0, 1.0); }',
+          side: THREE.DoubleSide,
+        });
+        const scene = new THREE.Scene();
+        scene.overrideMaterial = material;
+        const morph = new THREE.ShaderMaterial({
+          uniforms: { tSrc: { value: null }, uStep: { value: new THREE.Vector2() }, uMax: { value: 0 } },
+          vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+          fragmentShader: `uniform sampler2D tSrc; uniform vec2 uStep; uniform float uMax; varying vec2 vUv;
+            void main() {
+              float c = texture2D(tSrc, vUv).r, l = texture2D(tSrc, vUv - uStep).r, h = texture2D(tSrc, vUv + uStep).r;
+              gl_FragColor = vec4(uMax > 0.5 ? max(c, max(l, h)) : min(c, min(l, h)), 0.0, 0.0, 1.0);
+            }`,
+          depthTest: false, depthWrite: false,
+        });
+        kit = this._shelterKit = { scene, material, morph, quad: new FullScreenQuad(morph), camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 100) };
+        kit.camera.position.set(0, 80, 0);
+        kit.camera.up.set(0, 0, -1);
+        kit.camera.lookAt(0, 0, 0);
+        kit.camera.updateMatrixWorld(true);
+      }
+      // a little over the arena: the box of the weather reaches past the edge when the player is there
+      const half = (world.half || 45) + 3;
+      const cam = kit.camera;
+      cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
+      cam.updateProjectionMatrix();
+      a = make(); b = make();
+      const t0 = performance.now();
+      kit.scene.add(chunks);   // moved over for the shot (the occlusion pass and the shadows are not in it), given back below
+      r.setRenderTarget(a);
+      r.setClearColor(0x000000, 0);
+      r.clear();
+      r.render(kit.scene, cam);
+      const u = kit.morph.uniforms, texel = 1 / size;
+      const pass = (from, to, dx, dy, max) => {
+        u.tSrc.value = from.texture; u.uStep.value.set(dx * texel, dy * texel); u.uMax.value = max;
+        r.setRenderTarget(to);
+        kit.quad.render(r);
+      };
+      pass(a, b, 1, 0, 0);   // erode along x, along y, then dilate the same way: the opening
+      pass(b, a, 0, 1, 0);
+      pass(a, b, 1, 0, 1);
+      pass(b, a, 0, 1, 1);
+      weather.setShelter(a.texture, -half, half, 1 / (2 * half), 1 / (2 * half));
+      this._shelter = { target: a, half, size, ms: Math.round(performance.now() - t0) };
+      ok = true;
+    } catch (e) {
+      console.warn('[weather] the roof map failed, the weather ignores roofs:', e && e.message ? e.message : e);
+    } finally {
+      if (parent) parent.add(chunks); else if (this._shelterKit) this._shelterKit.scene.remove(chunks);
+      r.setRenderTarget(target);
+      r.setClearColor(clearColor, clearAlpha);
+      if (this._shelterKit) this._shelterKit.morph.uniforms.tSrc.value = null;
+      if (b) b.dispose();
+      if (a && !ok) a.dispose();
+    }
+    return ok;
+  }
+
+  /** Forget the roof map of the map that goes (the weather falls everywhere again) and free its target. */
+  clearShelter() {
+    if (this.weather) this.weather.setShelter(null);
+    if (this._shelter) { this._shelter.target.dispose(); this._shelter = null; }
   }
 
   /** Where the sun is on screen and how strong the light shafts are for this view. */

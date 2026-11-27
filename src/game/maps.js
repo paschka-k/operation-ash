@@ -5,6 +5,7 @@
 //   await switchMap(game, 'port')     always rebuilds
 //   await ensureMap(game, 'block')    only when another map is on screen; resolves true when it switched
 //   snapMap(game)                     game.mapView = {mapId, half, image} for the big map and the radar
+//   gr.buildShelter(world) / gr.clearShelter()   the roof map of the weather: built with the map when it has weather, freed with it
 //
 // The caller decides the game state afterwards (Game.leaveShop, startGame, revive in main.js).
 
@@ -64,6 +65,7 @@ export function switchMap(game, mapId) {
       game.scatter.dispose();
       game.scatter = null;
     }
+    gr.clearShelter();             // the roof map of the weather goes with the map it was drawn from
     game.world.dispose();
 
     // the new map: static level, props, spawn and cover points; litter; its light and weather
@@ -77,10 +79,13 @@ export function switchMap(game, mapId) {
     game.player.updateCamera(0);
     const t2 = performance.now();
     snapMap(game);
+    const t2b = performance.now();
+    gr.buildShelter(game.world);   // wave 16: rain, snow and dust stay out from under roofs (only maps with weather)
+    const t2c = performance.now();
     gr.renderer.compile(gr.scene, gr.camera);
     hud.setLoading(1, t('mapLoading', { name: t('map_' + mapId) }));
     const t3 = performance.now();
-    game.lastSwitch = { mapId, ms: Math.round(t3 - t0), build: Math.round(t2 - t1), snapAndCompile: Math.round(t3 - t2) };
+    game.lastSwitch = { mapId, ms: Math.round(t3 - t0), build: Math.round(t2 - t1), snapAndCompile: Math.round(t3 - t2), shelter: Math.round(t2c - t2b) };
     console.info(`[map] ${mapId}: ${game.lastSwitch.ms} ms (build ${game.lastSwitch.build}, picture and shaders ${game.lastSwitch.snapAndCompile})`);
   };
   const p = run().finally(() => { game.switching = null; });
