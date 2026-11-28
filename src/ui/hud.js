@@ -175,9 +175,11 @@ export class HUD {
         <div class="logo" data-t="dead"></div>
         <div class="tagline" data-t="deadSub"></div>
         <div class="stats" id="stats-dead"></div>
-        <button class="btn primary" id="btn-drevive"></button>
-        <button class="btn" id="btn-dretry" data-t="restart"></button>
-        <button class="btn" id="btn-dmenu" data-t="toMenu"></button>
+        <div class="result-foot">
+          <button class="btn primary" id="btn-drevive"></button>
+          <button class="btn" id="btn-dretry" data-t="restart"></button>
+          <button class="btn" id="btn-dmenu" data-t="toMenu"></button>
+        </div>
       </div>`);
 
     mk('victory', `
@@ -185,9 +187,11 @@ export class HUD {
         <div class="logo" data-t="victory"></div>
         <div class="tagline" data-t="victorySub"></div>
         <div class="stats" id="stats-win"></div>
-        <button class="btn primary" id="btn-vcont" data-t="continueEndless"></button>
-        <button class="btn" id="btn-vretry" data-t="restart"></button>
-        <button class="btn" id="btn-vmenu" data-t="toMenu"></button>
+        <div class="result-foot">
+          <button class="btn primary" id="btn-vcont" data-t="continueEndless"></button>
+          <button class="btn" id="btn-vretry" data-t="restart"></button>
+          <button class="btn" id="btn-vmenu" data-t="toMenu"></button>
+        </div>
       </div>`);
 
     this.q = (id) => document.getElementById(id);

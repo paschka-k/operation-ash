@@ -223,9 +223,9 @@ body.pad-active canvas#game { cursor: none; }
 }
 /* the big map takes the middle of the screen from about 117 px down: a banner shown while it is open
    goes above it, smaller, instead of over it */
-.hud.map-open .banner { top: 12px; }
-.hud.map-open .banner-t { font-size: clamp(22px, calc((100vw - 680px) / 14), 38px); }
-.hud.map-open .banner-s { font-size: 13px; margin-top: 2px; }
+.hud.map-open .banner, .hud.inv-open .banner { top: 12px; }
+.hud.map-open .banner-t, .hud.inv-open .banner-t { font-size: clamp(22px, calc((100vw - 680px) / 14), 38px); }
+.hud.map-open .banner-s, .hud.inv-open .banner-s { font-size: 13px; margin-top: 2px; }
 @media (max-width: 900px) {
   .kb-grid { grid-template-columns: 1fr; }
   .ctl-pad { min-width: 0; }
@@ -257,18 +257,33 @@ body.pad-active canvas#game { cursor: none; }
 .inv-name { flex: 1; }
 .inv-lv { color: var(--muted); font-size: 12px; }
 .inv-w.cur .inv-name { color: var(--accent-2); }
-.inventory { position: absolute; left: max(26px, env(safe-area-inset-left)); top: 340px; width: 330px; padding: 12px 16px; background: rgba(10, 11, 13, 0.78); border-left: 3px solid var(--accent); text-shadow: none; }
+/* wave 16: the overlay opens in the middle of the window both ways (like every screen); a list longer than the window scrolls inside itself */
+.inventory { position: absolute; inset: 0; margin: auto; box-sizing: border-box; width: min(365px, calc(100% - 20px)); height: fit-content; max-height: calc(100% - 2 * max(10px, env(safe-area-inset-top), env(safe-area-inset-bottom))); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: rgba(232, 137, 43, 0.6) transparent; pointer-events: auto; padding: 12px 16px; background: rgba(10, 11, 13, 0.78); border-left: 3px solid var(--accent); text-shadow: none; }
 .inv-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; letter-spacing: 0.2em; margin-bottom: 4px; }
 .inv-head small { font-size: 11px; color: var(--muted); letter-spacing: 0.1em; }
 
 @media (max-width: 900px) {
-  .inventory { top: 260px; width: 280px; }
+  .inventory { width: min(315px, calc(100% - 20px)); }
 }
-/* the inventory opens under the radar (300 px, 220 px on narrow windows). With all nine weapons it is
-   about 380 px tall: a window too short for both takes the radar's corner for it while it is open */
-@media (max-height: 880px) {
-  .inventory { top: 22px; }
+/* the radar (300 px from 26 px, 220 px on windows up to 900 px) is clear of the middle column from 1020 px wide
+   (from about 850 px with the small radar); a narrower window hides it while the inventory is open */
+@media (max-width: 1019px) {
   .hud.inv-open .radar { visibility: hidden; }
+}
+/* with all ten weapons the list is about 410 px tall: a low window (a phone on its side) gets smaller rows
+   so that it still fits whole; what is longer than that scrolls inside the overlay */
+@media (max-height: 520px) {
+  .inventory { gap: 1px; padding: 8px 14px; }
+  .inventory .inv-head { font-size: 13px; margin-bottom: 2px; }
+  .inventory .inv-row, .inventory .inv-w { font-size: 13px; padding: 2px 0; }
+}
+@media (max-height: 380px) {
+  .inventory { padding: 6px 14px; }
+  .inventory .inv-row, .inventory .inv-w { padding: 1px 0; }
+}
+@media (max-height: 340px) {
+  .inventory { gap: 0; padding: 6px 12px; }
+  .inventory .inv-row, .inventory .inv-w { font-size: 12px; padding: 1px 0; }
 }
 
 
@@ -454,6 +469,23 @@ body.pad-active canvas#game { cursor: none; }
   .shop .shop-foot .btn.primary { font-size: 1.15em; padding: 0.45em 1.1em; }
 }
 
+/* the result screens (death, victory): the title, the line under it and the buttons keep their place, the figures between
+   them scroll if the window is too low for everything (the shop's way). A window under 520 px high puts the buttons
+   in one pinned row, a little wider than the panel is otherwise. Only a window too small even for those (under about
+   260 px high) scrolls the whole panel, as every panel does. */
+.panel.result .stats { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: rgba(232, 137, 43, 0.6) transparent; }
+.result-foot { flex: none; display: flex; flex-direction: column; gap: 12px; }
+@media (max-height: 520px) {
+  .panel.result { width: min(640px, 100%); }
+  .result-foot { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+  .result-foot .btn { flex: 1 1 130px; min-width: 0; text-align: center; font-size: 14px; letter-spacing: 0.08em; line-height: 1.15; padding: 9px 10px; }
+  .result-foot .btn.primary { flex-grow: 1.6; }
+}
+@media (max-height: 340px) {
+  .panel.result .stats { row-gap: 2px; }
+  .panel.result .stats div { padding: 2px 0; }
+}
+
 /* a short window (a phone on its side, 667 x 375 to 844 x 390): tighter menus, so that the main buttons of the
    menu, the pause and the result screens need little or no scroll; what is longer scrolls inside its panel */
 @media (max-height: 520px) {
@@ -481,7 +513,7 @@ body.touch .only-kbm { display: none !important; }
 body.touch:not(.pad-active) .pad-set { display: none !important; }
 body.touch { touch-action: none; -webkit-user-select: none; user-select: none; }
 /* the panels scroll with a finger, up and down only */
-body.touch .panel, body.touch .shop-body, body.touch .news-body { touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+body.touch .panel, body.touch .shop-body, body.touch .news-body, body.touch .result .stats { touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 
 /* menus and screens: every target is at least 44 px, a hover does not stay behind after a tap */
 body.touch .btn { min-height: 44px; box-sizing: border-box; }
