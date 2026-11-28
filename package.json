@@ -16,7 +16,8 @@
     "textures": "node tools/fetch-textures.mjs",
     "models": "node tools/fetch-models.mjs",
     "dashboard": "node tools/dashboard.mjs",
-    "notes": "node tools/notes.mjs"
+    "notes": "node tools/notes.mjs",
+    "fleet": "node tools/fleet-stats.mjs"
   },
   "license": "MIT",
   "dependencies": {

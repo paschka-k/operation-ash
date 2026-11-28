@@ -1,5 +1,7 @@
 import { test, assert } from '../harness.mjs';
 import { FLEET, PLACES, pickVehicle, vehicleOf } from '../../src/core/fleet.js';
+import * as core from '../../src/core/fleet.js';
+import { MAP_IDS } from '../../src/core/maps.js';
 
 // The thirteen models of the set (interfaces.md, "Машины").
 const IDS = ['semi', 'roadster08', 'roadster17', 'roadster26', 'model3', 'modelS', 'modelX', 'modelY', 'badger', 'cyberbus', 'cyber3', 'cyberroadster', 'cybertruck'];
@@ -140,4 +142,91 @@ test('fleet: pickVehicle keeps to the asked class when one of it fits, turns the
   assert.ok(seen.size >= 3, 'different seeds give different cars: ' + [...seen]);
   assert.equal(pickVehicle('car', 1, 1, 7), null);
   assert.equal(pickVehicle('bus', 4.9, 2.4, 3) === null, false, 'no bus fits a car place: another class that fits');
+});
+
+// ---- wave 17: the footprint, the collider, the budget and the cabin of the models
+
+test('fleet: footprintOf is the length and the widest the model stands, tyres that stand out of the body included', () => {
+  assert.deepEqual(core.footprintOf('model3'), { length: 4.72, width: 1.85 });
+  assert.deepEqual(core.footprintOf('semi'), { length: 6.6, width: 2.5 });
+  // the CyberRoadster: 2.08 m of body, 2.32 m over its rear tyres (core/fleet.js wheelSpan)
+  assert.deepEqual(core.footprintOf('cyberroadster'), { length: 4.75, width: 2.32 });
+  for (const v of FLEET) {
+    const f = core.footprintOf(v.id);
+    assert.equal(f.length, v.length, v.id + ': length');
+    assert.ok(f.width >= v.width, v.id + ': never narrower than the body');
+    if (v.wheelSpan === undefined) assert.equal(f.width, v.width, v.id + ': no tyres out of the body, the body is the width');
+    // the footprint fits a place exactly where the catalogue says the model does
+    for (const [w, d] of [[4.9, 2.4], [2.4, 4.9], [4.72, 1.85], [4.75, 2.3], [4.75, 2.33], [11, 3.2], [6.3, 2.7], [7.4, 3.2]]) {
+      assert.equal(f.length <= Math.max(w, d) + 1e-9 && f.width <= Math.min(w, d) + 1e-9, fits(v, w, d), `${v.id} in ${w}x${d}`);
+    }
+  }
+  assert.equal(core.footprintOf('nope'), null);
+});
+
+test('fleet: colliderOf is the box of the footprint along the world axes, the quarter turns swap its sides, 0.9 m high', () => {
+  assert.deepEqual(core.colliderOf('model3', 0), { sx: 4.72, sz: 1.85, h: 0.9 });
+  assert.deepEqual(core.colliderOf('model3', Math.PI / 2), { sx: 1.85, sz: 4.72, h: 0.9 });
+  assert.deepEqual(core.colliderOf('model3', Math.PI), core.colliderOf('model3', 0), 'turned the other way round: the same box');
+  assert.deepEqual(core.colliderOf('model3', -Math.PI / 2), core.colliderOf('model3', Math.PI / 2));
+  assert.deepEqual(core.colliderOf('model3', 3 * Math.PI / 2), core.colliderOf('model3', Math.PI / 2));
+  assert.deepEqual(core.colliderOf('model3', 2 * Math.PI), core.colliderOf('model3', 0));
+  assert.deepEqual(core.colliderOf('model3', Math.PI / 2 + 1e-9), core.colliderOf('model3', Math.PI / 2), 'rounding of a turn that is a quarter up to the last bit');
+  // the tyres of the CyberRoadster stand out of its body: the box is as wide as they are
+  assert.deepEqual(core.colliderOf('cyberroadster', 0), { sx: 4.75, sz: 2.32, h: 0.9 });
+  assert.deepEqual(core.colliderOf('cyberroadster', Math.PI / 2), { sx: 2.32, sz: 4.75, h: 0.9 });
+  for (const v of FLEET) {
+    for (let q = 0; q < 4; q++) {
+      const c = core.colliderOf(v.id, q * Math.PI / 2), f = core.footprintOf(v.id);
+      assert.equal(c.h, 0.9, v.id + ': the height of every collider of the parked vehicles');
+      assert.equal(c.sx * c.sz, f.length * f.width, v.id + ': the same area whichever way it stands');
+      assert.equal(Math.max(c.sx, c.sz), f.length, v.id + ': the long side is the length');
+    }
+  }
+  assert.equal(core.colliderOf('nope', 0), null);
+  assert.equal(core.COLLIDER_H, 0.9);
+});
+
+test('fleet: FLEET_BUDGET holds the triangles the fleet cost before wave 17, per model and per map', () => {
+  const B = core.FLEET_BUDGET;
+  // the whole, the burnt out and the proxy shape of each model, as measured on commit 1034fec (notes.md, section 6)
+  const WANT = {
+    semi: [12824, 14132, 328], roadster08: [6360, 7996, 284], roadster17: [6680, 8524, 300], roadster26: [6864, 8908, 300],
+    model3: [6444, 8420, 316], modelS: [6180, 8096, 332], modelX: [7184, 9244, 332], modelY: [6556, 8368, 316],
+    badger: [5688, 7260, 316], cyberbus: [7416, 9068, 524], cyber3: [6092, 7948, 316], cyberroadster: [8076, 8400, 316], cybertruck: [6180, 8188, 348],
+  };
+  assert.deepEqual(Object.keys(B.model).sort(), [...IDS].sort(), 'a budget for each of the thirteen models');
+  for (const id of IDS) assert.deepEqual([B.model[id].parked, B.model[id].burnt, B.model[id].proxy], WANT[id], id);
+  assert.equal(IDS.reduce((s, id) => s + B.model[id].parked, 0), 92544, 'the thirteen whole models together');
+  // per map: the triangles of the fleet in the main pass, its draw calls (one per chunk of 30 m with a vehicle), its proxy shapes
+  const MAPS = {
+    block: [113148, 7, 4960], port: [32240, 3, 1216], factory: [23592, 3, 900], oldtown: [8076, 1, 316], railyard: [7948, 1, 316],
+    airfield: [23420, 3, 932], winter: [8400, 1, 316], night: [132808, 8, 5452], desert: [8908, 1, 300], construction: [14780, 2, 600],
+  };
+  assert.deepEqual(Object.keys(B.map).sort(), [...MAP_IDS].sort(), 'a budget for each of the ten maps');
+  for (const id of MAP_IDS) assert.deepEqual([B.map[id].tris, B.map[id].calls, B.map[id].proxy], MAPS[id], id);
+  // the transparent glass is the one thing that may cost a draw call more: one per chunk with a vehicle
+  assert.equal(B.callsPerCell, 1);
+  // the vertices of the fleet on the night map: 22.3 MB at 56 bytes (position, normal, colour, surf, uv)
+  assert.equal(B.bytesPerVertex, 56);
+  assert.ok(Math.abs(B.map.night.tris * 3 * B.bytesPerVertex / 1e6 - 22.3) < 0.05, 'the night map: 22.3 MB of vertices');
+  assert.ok(Math.abs(B.map.block.tris * 3 * B.bytesPerVertex / 1e6 - 19.0) < 0.05, 'the block: 19.0 MB of vertices');
+});
+
+test('fleet: CABIN gives the closed models their rows of seats, and the two open ones none', () => {
+  assert.deepEqual(Object.keys(core.CABIN).sort(), [...IDS].sort(), 'an entry for each of the thirteen models');
+  const closed = FLEET.filter((v) => !v.look.open), open = FLEET.filter((v) => v.look.open);
+  assert.equal(closed.length, 11);
+  assert.deepEqual(open.map((v) => v.id).sort(), ['cyberroadster', 'roadster08']);
+  for (const v of open) assert.equal(core.CABIN[v.id], null, v.id + ': an open car has its tub, not a cabin');
+  for (const v of closed) {
+    const c = core.CABIN[v.id];
+    assert.ok(c && Number.isInteger(c.rows) && c.rows >= 1, v.id + ': rows');
+    assert.ok(Array.isArray(c.seats) && c.seats.length === c.rows, v.id + ': one seat count for every row');
+    for (const n of c.seats) assert.ok(Number.isInteger(n) && n >= 1 && n <= 5, v.id + ': seats in a row');
+  }
+  // a saloon: two seats in front and a bench of three behind; the bus has far more rows than any car; the tractor's cab is one row
+  assert.deepEqual(core.CABIN.model3.seats, [2, 3]);
+  assert.deepEqual(core.CABIN.semi.seats, [2]);
+  assert.ok(core.CABIN.cyberbus.rows >= 5 && core.CABIN.cyberbus.rows > Math.max(...closed.filter((v) => v.id !== 'cyberbus').map((v) => core.CABIN[v.id].rows)));
 });

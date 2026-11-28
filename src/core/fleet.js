@@ -8,6 +8,10 @@
 //   placeOf(w, d)                  the place around a collider footprint: PLACE_MARGIN free on every side
 //   pickVehicle(slot, w, d, seed)  a model that fits a place w x d (either way round), or null
 //   pickPaint(id, seed)            a paint name of PAINTS that the model comes in
+//   footprintOf(id)                {length, width}: the ground plan of a model, the widest it stands (wave 17)
+//   colliderOf(id, yaw)            {sx, sz, h}: its box along the world axes for a turn of a quarter, 0.9 m high
+//   FLEET_BUDGET                   what the fleet may cost: the triangles of each model and of each map, the draw calls
+//   CABIN[id]                      the rows of seats of a closed model (null: an open car)
 //
 // Sizes are metres: length along the vehicle, width of the body without mirrors, height to the roof (to
 // the top of the roll bar on an open car), wheelbase from the front axle to the rear one (to the middle
@@ -142,3 +146,95 @@ export function pickPaint(id, seed = 0) {
   const list = (v && v.look.paints) || ['silver'];
   return list[mix(seed + 0.371) % list.length];
 }
+
+// ---- wave 17: the box a model stands in, what the fleet may cost, and what it carries
+
+/** Height of the collider of a parked vehicle, metres: waist-high cover. Jumping, the cover points and the bots' grid depend on it. */
+export const COLLIDER_H = 0.9;
+
+/**
+ * The ground plan of a model: its length and the widest it stands, the body or the tyres that stand out of it
+ * (wheelSpan, as fitsPlace counts it). Null for an id that is not in the set.
+ */
+export function footprintOf(id) {
+  const v = vehicleOf(id);
+  return v ? { length: v.length, width: Math.max(v.width, v.wheelSpan ?? 0) } : null;
+}
+
+/**
+ * The collider of a model whose nose is turned to yaw (radians; a multiple of PI/2, as every place of the maps
+ * is): the full sizes of the box along the world axes, sx along x and sz along z, and its height. A quarter turn
+ * swaps the sides; a turn of half a circle changes nothing. The model is along x when |sin yaw| < 0.5, the rule
+ * World.car has always used. Null for an id that is not in the set.
+ */
+export function colliderOf(id, yaw = 0) {
+  const f = footprintOf(id);
+  if (!f) return null;
+  return Math.abs(Math.sin(yaw)) < 0.5 ? { sx: f.length, sz: f.width, h: COLLIDER_H } : { sx: f.width, sz: f.length, h: COLLIDER_H };
+}
+
+/**
+ * What the parked vehicles may cost, at most (the numbers of commit 1034fec, before wave 17; tools/fleet-stats.mjs
+ * measures them and tests/tools/fleet-budget.test.mjs fails when one is passed).
+ *   model[id]   triangles of the whole model (parked: its body and wheels, with the glass when it has any), of the
+ *               burnt-out one (burnt), and of its low proxy hull for the shadow maps and the occlusion pass (proxy)
+ *   map[id]     triangles of all the vehicles of the map in the main pass (tris), draw calls they cost, one per chunk
+ *               of 30 m that has a vehicle in it (calls), and their proxy shapes (proxy)
+ *   callsPerCell   the draw calls a chunk with a vehicle may cost more than it did: the transparent glass is a batch of
+ *                  its own and cannot be merged with the opaque body
+ *   bytesPerVertex  position, normal, colour, surf and uv: the fleet's vertices are not indexed, so the memory is
+ *                   tris * 3 * 56 bytes (19.0 MB on the block, 22.3 MB on the night map)
+ */
+export const FLEET_BUDGET = {
+  callsPerCell: 1,
+  bytesPerVertex: 56,
+  model: {
+    semi: { parked: 12824, burnt: 14132, proxy: 328 },
+    roadster08: { parked: 6360, burnt: 7996, proxy: 284 },
+    roadster17: { parked: 6680, burnt: 8524, proxy: 300 },
+    roadster26: { parked: 6864, burnt: 8908, proxy: 300 },
+    model3: { parked: 6444, burnt: 8420, proxy: 316 },
+    modelS: { parked: 6180, burnt: 8096, proxy: 332 },
+    modelX: { parked: 7184, burnt: 9244, proxy: 332 },
+    modelY: { parked: 6556, burnt: 8368, proxy: 316 },
+    badger: { parked: 5688, burnt: 7260, proxy: 316 },
+    cyberbus: { parked: 7416, burnt: 9068, proxy: 524 },
+    cyber3: { parked: 6092, burnt: 7948, proxy: 316 },
+    cyberroadster: { parked: 8076, burnt: 8400, proxy: 316 },
+    cybertruck: { parked: 6180, burnt: 8188, proxy: 348 },
+  },
+  map: {
+    block: { tris: 113148, calls: 7, proxy: 4960 },
+    port: { tris: 32240, calls: 3, proxy: 1216 },
+    factory: { tris: 23592, calls: 3, proxy: 900 },
+    oldtown: { tris: 8076, calls: 1, proxy: 316 },
+    railyard: { tris: 7948, calls: 1, proxy: 316 },
+    airfield: { tris: 23420, calls: 3, proxy: 932 },
+    winter: { tris: 8400, calls: 1, proxy: 316 },
+    night: { tris: 132808, calls: 8, proxy: 5452 },
+    desert: { tris: 8908, calls: 1, proxy: 300 },
+    construction: { tris: 14780, calls: 2, proxy: 600 },
+  },
+};
+
+/**
+ * The cabin of each closed model: rows of seats from the front, and how many seats in each row (the shapes are
+ * world/fleet/interior.js's). Estimates by the look of the models: a saloon has two seats in front and a bench of
+ * three behind, the bus rows of four (a bench each side of the aisle), the tractor's cab one row. null: an open
+ * car (look.open) has its tub and its seats built into the body, not a cabin.
+ */
+export const CABIN = {
+  semi: { rows: 1, seats: [2] },
+  roadster08: null,
+  roadster17: { rows: 2, seats: [2, 2] },
+  roadster26: { rows: 2, seats: [2, 2] },
+  model3: { rows: 2, seats: [2, 3] },
+  modelS: { rows: 2, seats: [2, 3] },
+  modelX: { rows: 3, seats: [2, 2, 2] },
+  modelY: { rows: 2, seats: [2, 3] },
+  badger: { rows: 2, seats: [2, 3] },
+  cyberbus: { rows: 7, seats: [4, 4, 4, 4, 4, 4, 4] },
+  cyber3: { rows: 2, seats: [2, 3] },
+  cyberroadster: null,
+  cybertruck: { rows: 2, seats: [2, 3] },
+};

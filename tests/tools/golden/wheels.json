@@ -1,0 +1,31 @@
+{
+ "_": "Golden numbers of the 26 variants (13 models x parked/burnt), taken from the one-file world/fleet.js of commit 1034fec BEFORE it was split into src/world/fleet/. Wheels: the vertices at the tail of the model geometry (all wheels, drawn after the body); the bounding box is theirs. bbox is [minx, miny, minz, maxx, maxy, maxz] in metres, rounded to 0.1 mm. Whoever changes the wheels on purpose records the new numbers here: npm run fleet -- --golden wheels.",
+ "variants": {
+  "semi|parked": {"verts": 32220, "bbox": [-3.17,0.0053,-1.2,2.47,1.0347,1.2]},
+  "semi|burnt": {"verts": 33060, "bbox": [-3.17,-0.0332,-1.2181,2.47,0.9307,1.2181]},
+  "roadster08|parked": {"verts": 10080, "bbox": [-1.465,0.003,-0.9,1.493,0.6168,0.9]},
+  "roadster08|burnt": {"verts": 10416, "bbox": [-1.465,-0.0206,-0.9153,1.493,0.5548,0.9153]},
+  "roadster17|parked": {"verts": 11712, "bbox": [-1.775,0.0035,-0.9506,1.725,0.7064,0.9506]},
+  "roadster17|burnt": {"verts": 12048, "bbox": [-1.775,-0.0233,-0.9686,1.725,0.6354,0.9686]},
+  "roadster26|parked": {"verts": 10800, "bbox": [-1.775,0.0036,-0.9647,1.735,0.7163,0.9647]},
+  "roadster26|burnt": {"verts": 11136, "bbox": [-1.775,-0.0236,-0.9835,1.735,0.6443,0.9835]},
+  "model3|parked": {"verts": 10248, "bbox": [-1.71,0.0034,-0.89,1.835,0.6666,0.89]},
+  "model3|burnt": {"verts": 10584, "bbox": [-1.71,-0.0221,-0.906,1.835,0.5996,0.906]},
+  "modelS|parked": {"verts": 10080, "bbox": [-1.75,0.0036,-0.9449,1.91,0.6964,0.9449]},
+  "modelS|burnt": {"verts": 10416, "bbox": [-1.75,-0.023,-0.9616,1.91,0.6264,0.9616]},
+  "modelX|parked": {"verts": 11712, "bbox": [-1.787,0.0038,-0.9649,1.922,0.7402,0.9649]},
+  "modelX|burnt": {"verts": 12048, "bbox": [-1.787,-0.0243,-0.9821,1.922,0.6658,0.9821]},
+  "modelY|parked": {"verts": 10248, "bbox": [-1.745,0.0037,-0.9246,1.865,0.7163,0.9246]},
+  "modelY|burnt": {"verts": 10584, "bbox": [-1.745,-0.0236,-0.9411,1.865,0.6443,0.9411]},
+  "badger|parked": {"verts": 9504, "bbox": [-1.56,0.0034,-0.94,1.985,0.6666,0.94]},
+  "badger|burnt": {"verts": 9840, "bbox": [-1.56,-0.0221,-0.956,1.985,0.5996,0.956]},
+  "cyberbus|parked": {"verts": 14148, "bbox": [-2.78,0.0049,-1.19,3.78,0.9551,1.19]},
+  "cyberbus|burnt": {"verts": 14652, "bbox": [-2.78,-0.0308,-1.2056,3.78,0.8591,1.2056]},
+  "cyber3|parked": {"verts": 9432, "bbox": [-1.7,0.0035,-0.925,1.855,0.6765,0.925]},
+  "cyber3|burnt": {"verts": 9768, "bbox": [-1.7,-0.0224,-0.9418,1.855,0.6085,0.9418]},
+  "cyberroadster|parked": {"verts": 14760, "bbox": [-1.7517,-0.0071,-1.16,1.855,0.7771,1.16]},
+  "cyberroadster|burnt": {"verts": 11136, "bbox": [-1.745,-0.0251,-1.1774,1.855,0.6891,1.1774]},
+  "cybertruck|parked": {"verts": 9432, "bbox": [-2.215,0.0045,-0.98,2.3,0.8755,0.98]},
+  "cybertruck|burnt": {"verts": 9768, "bbox": [-2.215,-0.0284,-0.9964,2.3,0.7875,0.9964]}
+ }
+}

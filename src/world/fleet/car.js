@@ -1,0 +1,574 @@
+// The builder of one model: the hull lofted from cross sections, the strips laid on it, the wheels and the
+// small parts, then the geometry and the low hull for the shadow and occlusion passes.
+
+import * as THREE from 'three';
+import { lerp, clamp, vnoise, curve, place, MIRROR, sub, cross } from './math.js';
+import { C, CHAR, bodyPaint, burnt } from './surfaces.js';
+import { Mesher } from './mesher.js';
+import { wheelMesher, buildWheel } from './wheels.js';
+
+// ------------------------------------------------------------------------------------- sections
+// A half section runs from the bottom centre out and up the side to the top centre: eleven points,
+//   0 bottom centre, 1 bottom edge, 2 sill, 3 widest, 4 under the shoulder, 5 belt (shoulder top),
+//   6 middle of the side glass, 7 foot of the rail, 8 top of the rail, 9 roof, 10 top centre.
+// Bands between them: 0 floor, 1 sill, 2-4 lower body, 5-6 side glass, 7 rail or pillar, 8-9 roof.
+// st: {yb bottom, yc belt, yt top, hw half width at the widest, ht half width at the top edge}.
+
+/** A rounded body (the saloons, crossovers, roadsters, the tractor's cab). */
+export function roundSection(st, k = {}) {
+  const { yb, yc, yt, hw, ht } = st;
+  const side = yc - yb, up = yt - yc;
+  const sill = Math.min(k.sill ?? 0.07, side * 0.3), low = k.low ?? 0.55, tuck = k.tuck ?? 0.9;
+  const belt = k.belt ?? 0.965, gm = k.glassMid ?? 0.55, bulge = k.bulge ?? 0.015, rail = k.rail ?? 0.05;
+  const zb = hw * belt, zr = Math.min(zb, ht + 0.035);
+  return [
+    [0, yb],
+    [hw * tuck, yb],
+    [hw * 0.985, yb + sill],
+    [hw, yb + side * low],
+    [hw * 0.993, yc - Math.min(0.04, side * 0.1)],
+    [zb, yc],
+    [lerp(zb, zr, gm) + bulge * Math.max(0, Math.sign(up)), yc + up * gm],
+    [zr, yt - Math.min(rail, Math.abs(up) * 0.25)],
+    [ht, yt - Math.min(0.012, Math.abs(up) * 0.06)],
+    [ht * 0.5, yt - Math.min(0.004, Math.abs(up) * 0.02)],
+    [0, yt],
+  ];
+}
+
+/** Flat planes and hard edges (the stainless customs, the van and the bus). */
+export function flatSection(st, k = {}) {
+  const { yb, yc, yt, hw, ht } = st;
+  const side = yc - yb, up = yt - yc;
+  const chamfer = Math.min(k.chamfer ?? 0.06, side * 0.25), lean = k.lean ?? 0, belt = k.belt ?? 0.99;
+  const zb = hw * belt, zr = Math.min(zb, ht + 0.012);
+  return [
+    [0, yb],
+    [hw - chamfer, yb],
+    [hw, yb + chamfer],
+    [hw - lean * 0.5, yb + side * 0.5],
+    [hw - lean, yc - 0.012],
+    [zb - lean, yc],
+    [lerp(zb - lean, zr, 0.5), yc + up * 0.5],
+    [zr, yt - Math.min(0.012, Math.abs(up) * 0.2)],
+    [ht, yt],
+    [ht * 0.5, yt],
+    [0, yt],
+  ];
+}
+
+// --------------------------------------------------------------------------------------- builder
+/**
+ * The builder of one model: the hull, the strips on it, the wheels and the parts, then the geometry and
+ * the low hull for the shadow and occlusion passes.
+ */
+export class Car {
+  constructor(v, o) {
+    this.v = v;
+    this.burnt = o.state === 'burnt';
+    this.paint = this.burnt ? CHAR : bodyPaint(o.paint);
+    this.m = new Mesher();          // the body: sinks when the car burnt out
+    this.w = new Mesher();          // the wheels
+    this.proxyBoxes = [];
+    this.axles = [];
+    this.L = v.length; this.W = v.width; this.H = v.height;
+    this.xF = v.length / 2; this.xR = -v.length / 2;
+  }
+
+  /** A paint as this car wears it (burnt: charred, lamps out). */
+  p(paint) { return this.burnt ? (paint === this.paint || (paint && paint.body) ? CHAR : burnt(paint)) : paint; }
+
+  // ------------------------------------------------------------------ hull
+  /**
+   * def: keys [[x, yb, yc, yt, hw, ht], ...] (any order), smooth, section (roundSection/flatSection),
+   * shape (its options), step, smoothDeg, zones (see paintAt), arch: 'round'|'trapezoid', archR, wellDepth.
+   */
+  hull(def) {
+    const keys = [...def.keys].sort((a, b) => a[0] - b[0]);
+    const xs = keys.map((k) => k[0]);
+    const f = [1, 2, 3, 4, 5].map((c) => curve(xs, keys.map((k) => k[c]), def.smooth !== false));
+    this.stAt = (x) => ({ x, yb: f[0](x), yc: f[1](x), yt: f[2](x), hw: f[3](x), ht: f[4](x) });
+    this.def = def;
+    this.section = def.section || roundSection;
+    // stations: the keys, an even step, and close pairs at the edges of the wheel arches
+    const x0 = xs[0], x1 = xs[xs.length - 1], step = def.step ?? 0.16;
+    const set = new Set(xs.map((x) => +x.toFixed(4)));
+    for (let x = x0 + step; x < x1 - step * 0.4; x += step) set.add(+x.toFixed(4));
+    for (const a of this.axles) {
+      if (a.open) continue;
+      const r = a.ra;
+      for (const k of [-1.012, -1, -0.92, -0.7, -0.4, 0, 0.4, 0.7, 0.92, 1, 1.012]) set.add(+(a.x + k * r).toFixed(4));
+      if (a.trapezoid) for (const k of [-0.55, 0.55]) set.add(+(a.x + k * r).toFixed(4));
+    }
+    for (const x of def.extra || []) set.add(+x.toFixed(4));
+    let stations = [...set].filter((x) => x >= x0 - 1e-6 && x <= x1 + 1e-6).sort((a, b) => a - b);
+    stations = stations.filter((x, i) => i === 0 || x - stations[i - 1] > 0.003);
+    this.stations = stations;
+    const grid = stations.map((x) => this.sectionAt(x));
+    this._loft(stations, grid, def);
+    // caps: the nose and the tail
+    this._cap(stations[stations.length - 1], grid[grid.length - 1], 1, def.capF ?? this.paint);
+    this._cap(stations[0], grid[0], -1, def.capR ?? this.paint);
+    // wheel wells: a dark wall inside each arch so nobody sees through the car
+    for (const a of this.axles) if (!a.open) this._well(a);
+    // the low hull for the shadow maps and the occlusion pass
+    this._proxyHull();
+  }
+
+  /** The half section at x with the wheel arches cut out of it. */
+  sectionAt(x) {
+    const st = this.stAt(x), pts = this.section(st, this.def.shape || {});
+    const ay = this.archY(x);
+    if (ay > -1) for (const p of pts) if (p[1] < ay) p[1] = ay;
+    return pts;
+  }
+
+  /** Height of the arch opening at x (or -9 outside every arch). */
+  archY(x) {
+    let y = -9;
+    for (const a of this.axles) {
+      const dx = Math.abs(x - a.x);
+      if (a.open || dx > a.ra + 1e-6) continue;
+      let h;
+      if (a.trapezoid) h = dx < a.ra * 0.55 ? a.y + a.ra * 0.93 : a.y + a.ra * 0.93 - (dx - a.ra * 0.55) / (a.ra * 0.45) * a.ra * 1.05;
+      else h = a.y + Math.sqrt(Math.max(0, a.ra * a.ra - dx * dx)) * (a.rise ?? 1);
+      y = Math.max(y, h);
+    }
+    return y;
+  }
+
+  /**
+   * Which paint a band of the hull wears at x (null: an opening). See roundSection for the bands.
+   * zones: cowl, roofF, roofR, deck (the glasshouse from the foot of the windscreen to the foot of the rear
+   * window), sideF/sideR (the side glass), pillars [[x, half width]], side: false (no side glass: open car),
+   * roof 'glass'|'body'|'trim', rearGlass, rail, pillar, sill paints, open [x0, x1] (a cockpit without a
+   * roof), lower(x, j) and upper(x, j) for paints of their own (return undefined to keep the default).
+   */
+  paintAt(x, j) {
+    const z = this.def.zones || {}, body = this.paint;
+    if (j === 0) return C.under;
+    if (j < 5) { const q = z.lower && z.lower(x, j); return q !== undefined ? q : j === 1 ? (z.sill ?? body) : body; }
+    if (z.open && x > z.open[0] && x < z.open[1]) return null;
+    const q = z.upper && z.upper(x, j);
+    if (q !== undefined) return q;
+    const inHouse = z.cowl !== undefined && x < z.cowl && x > z.deck;
+    if (!inHouse) return body;
+    if (j <= 6) {
+      if (z.side === false) return null;
+      if (x > z.sideR && x < z.sideF && !(z.pillars || []).some(([px, ph]) => Math.abs(x - px) < ph)) return z.glass ?? C.glass;
+      return z.pillar ?? C.trim;
+    }
+    if (j === 7) return z.rail ?? C.trim;
+    if (x > z.roofF) return z.glass ?? C.glass;                                  // windscreen
+    if (x < z.roofR) return z.rearGlass === false ? body : (z.glass ?? C.glass);   // rear window
+    return z.roof === 'body' ? body : z.roof === 'trim' ? C.trim : (z.glass ?? C.glass);
+  }
+
+  _loft(xs, grid, def) {
+    const N = xs.length, K = grid[0].length, cosT = Math.cos(((def.smoothDeg ?? 34) * Math.PI) / 180);
+    const P = (i, j) => [xs[i], grid[i][j][1], grid[i][j][0]];
+    // face normals of the quads (right half)
+    const fn = [];
+    for (let i = 0; i < N - 1; i++) {
+      fn[i] = [];
+      for (let j = 0; j < K - 1; j++) {
+        const a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1);
+        // sum of the two triangles' cross products
+        const n1 = cross(sub(b, a), sub(c, a)), n2 = cross(sub(c, a), sub(d, a));
+        const n = [n1[0] + n2[0], n1[1] + n2[1], n1[2] + n2[2]], l = Math.hypot(...n);
+        fn[i][j] = l < 1e-10 ? null : [n[0] / l, n[1] / l, n[2] / l];
+      }
+    }
+    // a corner's normal: the faces around it that bend less than smoothDeg from this face
+    const vn = (i, j, f) => {
+      const s = [0, 0, 0];
+      for (let di = -1; di <= 0; di++) for (let dj = -1; dj <= 0; dj++) {
+        const qi = i + di, qj = j + dj;
+        if (qi < 0 || qj < 0 || qi >= N - 1 || qj >= K - 1) continue;
+        const g = fn[qi][qj];
+        if (!g || g[0] * f[0] + g[1] * f[1] + g[2] * f[2] < cosT) continue;
+        s[0] += g[0]; s[1] += g[1]; s[2] += g[2];
+      }
+      if (grid[i][j][0] < 1e-4) s[2] = 0;   // on the centre line the two halves meet smoothly
+      const l = Math.hypot(...s);
+      return l < 1e-8 ? f : [s[0] / l, s[1] / l, s[2] / l];
+    };
+    const inner = def.inner || (() => false);
+    for (let i = 0; i < N - 1; i++) {
+      const xm = (xs[i] + xs[i + 1]) / 2;
+      for (let j = 0; j < K - 1; j++) {
+        const f = fn[i][j];
+        if (!f) continue;
+        let paint = this.paintAt(xm, j);
+        const shell = this.burnt || inner(xm, j);
+        if ((paint === C.glass || paint === C.clear) && this.burnt) paint = null;            // the glass is gone
+        const A = P(i, j), B = P(i + 1, j), Cc = P(i + 1, j + 1), D = P(i, j + 1);
+        const nA = vn(i, j, f), nB = vn(i + 1, j, f), nC = vn(i + 1, j + 1, f), nD = vn(i, j + 1, f);
+        for (const s of [1, -1]) {
+          const m = (p) => [p[0], p[1], p[2] * s], mn = (n) => [n[0], n[1], n[2] * s];
+          if (paint) {
+            const pp = this.p(paint);
+            if (s > 0) { this.m.tri(A, B, Cc, pp, nA, nB, nC); this.m.tri(A, Cc, D, pp, nA, nC, nD); }
+            else { this.m.tri(m(A), m(Cc), m(B), pp, mn(nA), mn(nC), mn(nB)); this.m.tri(m(A), m(D), m(Cc), pp, mn(nA), mn(nD), mn(nC)); }
+          }
+          // the inside of the shell: a burnt car seen through its empty windows, an open car's tub
+          if (shell && (j > 0 || !this.burnt)) {
+            const ip = this.burnt ? C.charInside : C.tub, k = 0.03;
+            const q = (p, n) => [p[0] - n[0] * k, p[1] - n[1] * k, p[2] - n[2] * k];
+            const iA = q(A, nA), iB = q(B, nB), iC = q(Cc, nC), iD = q(D, nD);
+            const neg = (n) => [-n[0], -n[1], -n[2] * s];
+            if (s > 0) { this.m.tri(iA, iC, iB, ip, neg(nA), neg(nC), neg(nB)); this.m.tri(iA, iD, iC, ip, neg(nA), neg(nD), neg(nC)); }
+            else { this.m.tri(m(iA), m(iB), m(iC), ip, neg(nA), neg(nB), neg(nC)); this.m.tri(m(iA), m(iC), m(iD), ip, neg(nA), neg(nC), neg(nD)); }
+          }
+        }
+      }
+    }
+  }
+
+  _cap(x, pts, dir, paint) {
+    if (!paint) return;
+    const full = [...pts.map(([z, y]) => [x, y, z]), ...pts.slice(1, -1).reverse().map(([z, y]) => [x, y, -z])];
+    let cy = 0; for (const p of full) cy += p[1]; cy /= full.length;
+    const c = [x, cy, 0], n = [dir, 0, 0];
+    for (let i = 0; i < full.length; i++) {
+      const a = full[i], b = full[(i + 1) % full.length];
+      const t = cross(sub(a, c), sub(b, c));
+      if (Math.hypot(...t) < 1e-10) continue;
+      if (t[0] * dir > 0) this.m.tri(c, a, b, this.p(paint), n, n, n); else this.m.tri(c, b, a, this.p(paint), n, n, n);
+    }
+  }
+
+  _well(a) {
+    const st = this.stAt(a.x), z = Math.max(0.2, st.hw - (a.wellDepth ?? 0.34)), base = Math.min(st.yb, a.y - 0.05);
+    const pts = [];
+    for (let k = 0; k <= 10; k++) { const x = a.x - a.ra + (2 * a.ra * k) / 10; pts.push([x, Math.max(base, this.archY(x))]); }
+    const c = [a.x, a.y, 0];
+    for (const s of [1, -1]) {
+      for (let k = 0; k < pts.length - 1; k++) {
+        const p0 = [pts[k][0], pts[k][1], z * s], p1 = [pts[k + 1][0], pts[k + 1][1], z * s], cc = [c[0], c[1] - a.ra * 0.2, z * s];
+        const n = [0, 0, s];
+        if (s > 0) this.m.tri(cc, p1, p0, C.well, n, n, n); else this.m.tri(cc, p0, p1, C.well, n, n, n);
+      }
+    }
+  }
+
+  /** Shadow and occlusion hull: the hull at coarse stations, flat sides, plus boxes for the wheels. */
+  _proxyHull() {
+    const xs = [];
+    for (let x = this.stations[0]; x < this.stations[this.stations.length - 1]; x += 0.45) xs.push(x);
+    xs.push(this.stations[this.stations.length - 1]);
+    const sec = (x) => {
+      const s = this.stAt(x), yb = Math.max(s.yb, this.archY(x) > -1 ? this.archY(x) : s.yb);
+      return [[0, yb], [s.hw * 0.97, yb], [s.hw, s.yc], [s.ht, s.yt], [0, s.yt]];
+    };
+    this.proxyLoft = { xs, sec };
+  }
+
+  // ------------------------------------------------------------------ queries on the hull
+  /** Point and outward normal of the side at station x and height y (right side), or null. */
+  sidePoint(x, y) {
+    const pts = this.sectionAt(x);
+    for (let j = 1; j < pts.length - 1; j++) {
+      const [z0, y0] = pts[j], [z1, y1] = pts[j + 1];
+      if ((y0 - y) * (y1 - y) <= 0 && y1 !== y0) {
+        const t = (y - y0) / (y1 - y0), z = lerp(z0, z1, t);
+        const ny = -(z1 - z0), nz = y1 - y0, l = Math.hypot(ny, nz) || 1;
+        return { z, ny: ny / l, nz: nz / l };
+      }
+    }
+    return null;
+  }
+
+  /** Height and normal of the top at station x and half width z (|z| below the top edge), or null. */
+  topPoint(x, z) {
+    const pts = this.sectionAt(x);
+    for (let j = pts.length - 2; j >= 4; j--) {
+      const [z0, y0] = pts[j], [z1, y1] = pts[j + 1];
+      if ((z0 - z) * (z1 - z) <= 0 && z0 !== z1) {
+        const t = (z - z0) / (z1 - z0), y = lerp(y0, y1, t);
+        const ny = -(z1 - z0), nz = y1 - y0, l = Math.hypot(ny, nz) || 1;
+        return { y, ny: ny / l, nz: nz / l };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * A strip laid on both sides from x0 to x1, between heights y0 and y1 (each may be a function of x),
+   * `out` metres proud of the surface.
+   */
+  side(paint, x0, x1, y0, y1, o = {}) {
+    const out = o.out ?? 0.004, nx = o.nx ?? Math.max(2, Math.ceil(Math.abs(x1 - x0) / 0.1)), ny = o.ny ?? 2;
+    const Y0 = typeof y0 === 'function' ? y0 : () => y0, Y1 = typeof y1 === 'function' ? y1 : () => y1;
+    const rows = [];
+    for (let a = 0; a <= nx; a++) {
+      const x = lerp(x0, x1, a / nx), row = [];
+      for (let b = 0; b <= ny; b++) {
+        const y = lerp(Y0(x), Y1(x), b / ny), sp = this.sidePoint(x, y);
+        if (!sp) return;
+        row.push([x, y + sp.ny * out, sp.z + sp.nz * out]);
+      }
+      rows.push(row);
+    }
+    this._grid(rows, this.p(paint), o.both !== false);
+  }
+
+  /** A strip on the top from x0 to x1 between half widths z0 and z1 (z0 may be negative: across the middle). */
+  top(paint, x0, x1, z0, z1, o = {}) {
+    const out = o.out ?? 0.004, nx = o.nx ?? Math.max(2, Math.ceil(Math.abs(x1 - x0) / 0.1)), nz = o.nz ?? Math.max(1, Math.ceil(Math.abs(z1 - z0) / 0.12));
+    const rows = [];
+    for (let a = 0; a <= nx; a++) {
+      const x = lerp(x0, x1, a / nx), row = [];
+      for (let b = 0; b <= nz; b++) {
+        const z = lerp(z0, z1, b / nz), tp = this.topPoint(x, Math.abs(z));
+        if (!tp) return;
+        row.push([x, tp.y + tp.ny * out, z + Math.sign(z || 1) * tp.nz * out]);
+      }
+      rows.push(row);
+    }
+    this._grid(rows, this.p(paint), o.both ?? false, true);
+  }
+
+  /** A grid of points rows[a][b] as quads facing out (the right side's order), mirrored when both. */
+  _grid(rows, paint, both, flip = false) {
+    for (let a = 0; a < rows.length - 1; a++) {
+      for (let b = 0; b < rows[a].length - 1; b++) {
+        let A = rows[a][b], B = rows[a + 1][b], Cc = rows[a + 1][b + 1], D = rows[a][b + 1];
+        if (flip) [B, D] = [D, B];
+        this.m.quad(A, B, Cc, D, paint);
+        if (both) {
+          const m = (p) => [p[0], p[1], -p[2]];
+          this.m.quad(m(A), m(D), m(Cc), m(B), paint);
+        }
+      }
+    }
+  }
+
+  /** Where the nose (end 1) or the tail (end -1) is at height y and |z|: the x of the surface there, or null. */
+  endX(end, y, z) {
+    const list = end > 0 ? [...this.stations].reverse() : this.stations, az = Math.abs(z);
+    let prev = null;
+    for (const x of list) {
+      const sp = this.sidePoint(x, y), zz = sp ? sp.z : 0;
+      if (zz >= az - 1e-6) {
+        if (!prev) return x;
+        return lerp(prev.x, x, clamp((az - prev.z) / Math.max(1e-6, zz - prev.z), 0, 1));
+      }
+      prev = { x, z: zz };
+    }
+    return null;
+  }
+
+  /**
+   * A patch on the nose (end 1) or the tail (end -1), laid on the surface: z0..z1 across (mirrored when
+   * z0 >= 0 unless both: false), y0..y1 up, `out` metres proud of it.
+   */
+  end(paint, end, z0, z1, y0, y1, o = {}) {
+    const out = o.out ?? 0.006, nz = o.nz ?? Math.max(1, Math.ceil(Math.abs(z1 - z0) / 0.12));
+    const one = (za, zb) => {
+      const rows = [];
+      for (let b = 0; b <= nz; b++) {
+        const z = lerp(za, zb, b / nz), row = [];
+        for (const y of [y0, (y0 + y1) / 2, y1]) {
+          const x = this.endX(end, y, z);
+          if (x === null) return;
+          row.push([x + end * out, y, z]);
+        }
+        rows.push(row);
+      }
+      const pp = this.p(paint);
+      for (let b = 0; b < rows.length - 1; b++) {
+        for (let k = 0; k < 2; k++) {
+          const A = rows[b][k], B = rows[b + 1][k], Cc = rows[b + 1][k + 1], D = rows[b][k + 1];
+          const t = cross(sub(B, A), sub(D, A));
+          if (t[0] * end > 0) this.m.quad(A, B, Cc, D, pp); else this.m.quad(A, D, Cc, B, pp);
+        }
+      }
+    };
+    one(z0, z1);
+    if (z0 >= 0 && o.both !== false) one(-z1, -z0);
+  }
+
+  // ------------------------------------------------------------------ wheels
+  /**
+   * Axles before the hull: [{x, R, w (tyre width), rim, rimR, style, caliper, dual}], arch radius and shape.
+   * open: the wheels stand outside the body (no arch cut, no well; give z). Must be called before hull()
+   * (the arches are cut where the axles are).
+   */
+  axle(x, o) {
+    const R = o.R ?? this.v.wheelR;
+    const flat = this.burnt;
+    const y = flat ? R * 0.8 : R;
+    this.axles.push({ x, R, y: R, yDrawn: y, ra: o.ra ?? R + 0.055, trapezoid: o.arch === 'trapezoid', rise: o.rise, wellDepth: o.wellDepth, open: !!o.open, o });
+  }
+
+  _wheels() {
+    for (const a of this.axles) {
+      const o = a.o, st = this.stAt(a.x), w = o.w ?? 0.24;
+      const zw = o.z ?? st.hw - w / 2 - (o.inset ?? 0.035);
+      const key = [o.style, a.R.toFixed(3), w.toFixed(3), (o.rimR ?? a.R * 0.68).toFixed(3), o.caliper || '', this.burnt ? 'b' : 'p'].join('|');
+      const wm = wheelMesher(key, () => buildWheel(a.R, w, o, this.burnt));
+      const drop = a.y - a.yDrawn;
+      for (const s of [1, -1]) {
+        const zs = s * zw;
+        const m = place(a.x, a.yDrawn, zs);
+        if (s < 0) m.multiply(MIRROR);
+        this.w.merge(wm, m);
+        if (o.dual) {
+          const m2 = place(a.x, a.yDrawn, zs - s * (w + 0.03));
+          if (s < 0) m2.multiply(MIRROR);
+          this.w.merge(wm, m2);
+        }
+      }
+      a.drop = drop;
+    }
+  }
+
+  // ------------------------------------------------------------------ small parts
+  /** A door mirror on a stalk at (x, y) of the right side, mirrored. */
+  mirrors(x, y, o = {}) {
+    const sp = this.sidePoint(x, y);
+    if (!sp) return;
+    const z = sp.z, len = o.len ?? 0.2, h = o.h ?? 0.11, d = o.d ?? 0.07, paint = this.p(o.paint ?? this.paint);
+    for (const s of [1, -1]) {
+      const m = place(x, y + (o.up ?? 0.03), s * (z + 0.03 + len / 2), 0, s * -0.12, 0);
+      this.m.with(m, () => {
+        this.m.geo(new THREE.CapsuleGeometry(h / 2, len - h, 3, 8).rotateX(Math.PI / 2).scale(d / h, 1, 1), paint);
+        this.m.box(this.p(C.glass), 0.004, h * 0.75, len * 0.8, -d / 2 - 0.001, 0, 0);
+      });
+      this.m.tube(this.p(o.stalk ?? C.trim), [x + 0.02, y - 0.03, s * (z - 0.01)], [x, y + (o.up ?? 0.03) - 0.02, s * (z + 0.05)], 0.012, 5);
+    }
+  }
+
+  /** Flush handles: a dark slot with a lip at each x, at height y. */
+  handles(xs, y, o = {}) {
+    const len = o.len ?? 0.2, h = o.h ?? 0.035;
+    for (const x of xs) this.side(o.paint ?? C.trim, x - len / 2, x + len / 2, y - h / 2, y + h / 2, { out: 0.005, nx: 2, ny: 1 });
+  }
+
+  /** Door cuts: thin dark lines up the side at each x between heights y0 and y1. */
+  seams(xs, y0, y1, o = {}) {
+    for (const x of xs) {
+      const lean = o.lean ?? 0, w = o.w ?? 0.007;
+      this.side(C.seam, x - w / 2, x + w / 2, y0, y1, { out: 0.0025, nx: 1, ny: 3 });
+      if (lean) this.side(C.seam, x - w / 2 + lean, x + w / 2 + lean, y1, y1 + 0.001, { out: 0.0025, nx: 1, ny: 1 });
+    }
+  }
+
+  /** A seat: cushion and back, at (x, z) facing +x, mirrored if z > 0. */
+  seats(x, zs, y, paint, o = {}) {
+    const wd = o.w ?? 0.5, back = o.back ?? 0.62;
+    const pp = this.burnt ? C.wire : paint;
+    for (const z of zs) {
+      this.m.box(pp, 0.5, 0.12, wd, x, y + 0.06, z, 0, 0, -0.08);
+      this.m.box(pp, 0.13, back, wd * 0.92, x - 0.27, y + back / 2 + 0.05, z, 0, 0, 0.22);
+      if (!this.burnt) this.m.box(pp, 0.1, 0.16, wd * 0.5, x - 0.36, y + back + 0.08, z, 0, 0, 0.22);
+    }
+  }
+
+  /** The steering wheel at (x, y, z), its plane leaning back. */
+  steering(x, y, z) {
+    const g = new THREE.TorusGeometry(0.17, 0.018, 5, 14);
+    this.m.geo(g, this.p(C.trim), place(x, y, z, 0, Math.PI / 2, 0).multiply(place(0, 0, 0, -0.45, 0, 0)));
+  }
+
+  // ------------------------------------------------------------------ tarpaulin
+  /**
+   * A tarpaulin thrown over the car from x0 back to the tail: it follows the body a few centimetres out,
+   * wrinkled, hangs down the sides to a ragged hem and closes over the tail.
+   */
+  tarp(x0, paint) {
+    const xR = this.stations[0] - 0.05;
+    const xs = [];
+    for (let x = x0; x > xR; x -= 0.14) xs.push(x);
+    xs.push(xR);
+    xs.reverse();
+    const wr = (x, y, z) => 0.012 * Math.sin(x * 11 + z * 5) + 0.018 * (vnoise(x * 3.1, y * 3.1, z * 3.1) - 0.5);
+    const lo = this.stations[0], hi = this.stations[this.stations.length - 1];
+    const top = this.tarpTop || (() => 0);
+    const rows = xs.map((x, i) => {
+      // the last row hangs straight down over the tail, as tall as the body a little ahead of it
+      const st = this.stAt(clamp(i === 0 ? lo + 0.18 : x, lo, hi));
+      const pts = this.section(st, this.def.shape || {}).slice(3).map(([z, y]) => [z, y > st.yc - 0.05 ? Math.max(y, top(x) - (st.hw - z) * 0.15) : y]);
+      const out = [];
+      const hem = Math.max(0.28, st.yb + 0.1) + 0.12 * vnoise(x * 2.3, 0, 1);
+      out.push([x, hem, st.hw + 0.06 + wr(x, hem, 1)]);
+      for (let j = 0; j < pts.length; j++) {
+        const p = pts[j], a = pts[Math.max(0, j - 1)], b = pts[Math.min(pts.length - 1, j + 1)];
+        let nz = b[1] - a[1], ny = -(b[0] - a[0]);
+        const l = Math.hypot(nz, ny) || 1; nz /= l; ny /= l;
+        const k = 0.05 + wr(x, p[1], p[0]);
+        out.push([x, p[1] + ny * k, p[0] < 1e-4 ? 0 : p[0] + nz * k]);
+      }
+      return out;
+    });
+    this._grid(rows, paint, true);
+    // the cloth falls over the tail
+    const last = rows[0], full = [...last, ...last.slice(1, -1).reverse().map((p) => [p[0], p[1], -p[2]])];
+    let cy = 0; for (const p of full) cy += p[1]; cy /= full.length;
+    const c = [xR - 0.03, cy, 0], n = [-1, 0, 0];
+    for (let i = 0; i < full.length; i++) {
+      const a = full[i], b = full[(i + 1) % full.length];
+      const t = cross(sub(a, c), sub(b, c));
+      if (Math.hypot(...t) < 1e-10) continue;
+      if (t[0] < 0) this.m.tri(c, a, b, paint, n, n, n); else this.m.tri(c, b, a, paint, n, n, n);
+    }
+  }
+
+  // ------------------------------------------------------------------ finish
+  finish() {
+    this._wheels();
+    const out = new Mesher();
+    const sag = this.burnt ? this.axles.reduce((s, a) => Math.max(s, a.drop || 0), 0) : 0;
+    // a burnt car sits down on its rims, a little lopsided
+    const lean = this.burnt ? place(0, -sag, 0, 0.012, 0, -0.008) : null;
+    out.merge(this.m, lean);
+    out.merge(this.w);
+    const { geometry, glass } = this.splitGlass(out);
+    geometry.computeBoundingBox();
+    const proxy = this._proxyGeometry(sag);
+    // the wheels are the tail of the geometry: wheelTris of its triangles
+    return { geometry, glass, proxy, triangles: out.triangles, wheelTris: this.w.triangles };
+  }
+
+  /**
+   * The geometry of the merged body and wheels, with the glass panes taken out of it into a geometry of their
+   * own (the same vertex format), or null when the model has none. A stub: no glass is split off yet.
+   */
+  splitGlass(out) {
+    return { geometry: out.geometry(), glass: null };
+  }
+
+  _proxyGeometry(sag) {
+    const pm = new Mesher();
+    const { xs, sec } = this.proxyLoft;
+    const grid = xs.map(sec);
+    for (let i = 0; i < xs.length - 1; i++) {
+      for (let j = 0; j < grid[i].length - 1; j++) {
+        const A = [xs[i], grid[i][j][1], grid[i][j][0]], B = [xs[i + 1], grid[i + 1][j][1], grid[i + 1][j][0]];
+        const Cc = [xs[i + 1], grid[i + 1][j + 1][1], grid[i + 1][j + 1][0]], D = [xs[i], grid[i][j + 1][1], grid[i][j + 1][0]];
+        pm.quad(A, B, Cc, D, C.under);
+        const m = (p) => [p[0], p[1], -p[2]];
+        pm.quad(m(A), m(D), m(Cc), m(B), C.under);
+      }
+    }
+    for (const [i, dir] of [[0, -1], [xs.length - 1, 1]]) {
+      const pts = grid[i], full = [...pts.map(([z, y]) => [xs[i], y, z]), ...pts.slice(1, -1).reverse().map(([z, y]) => [xs[i], y, -z])];
+      for (let k = 1; k < full.length - 1; k++) {
+        const t = cross(sub(full[k], full[0]), sub(full[k + 1], full[0]));
+        if (t[0] * dir > 0) pm.tri(full[0], full[k], full[k + 1], C.under); else pm.tri(full[0], full[k + 1], full[k], C.under);
+      }
+    }
+    for (const b of this.proxyBoxes) pm.box(C.under, ...b);
+    for (const a of this.axles) {
+      const st = this.stAt(a.x), w = a.o.w ?? 0.24, zw = a.o.z ?? st.hw - w / 2 - (a.o.inset ?? 0.035);
+      for (const s of [1, -1]) pm.cyl(C.under, a.R, w * (a.o.dual ? 2 : 1), a.x, a.yDrawn + sag, s * zw, 'z', 8);
+    }
+    const g = new THREE.BufferGeometry();
+    const pos = pm.pos.slice();
+    if (sag) for (let i = 1; i < pos.length; i += 3) pos[i] -= sag;
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(pm.nor, 3));
+    return g;
+  }
+}
