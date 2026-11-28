@@ -4,6 +4,34 @@
 import * as THREE from 'three';
 import { PAINTS } from '../../core/fleet.js';
 
+// ------------------------------------------------------------------------------------------- lamps
+/**
+ * The light of the lamps, in one block. The emission of a vertex is its linear colour times `glow` (fleetMaterial adds
+ * vColor * surf.z to the lit colour), so a lamp's brightness is the luminance of its colour times its glow, in HDR.
+ * Bloom (medium and high; there is none on low) takes a pixel whose luminance passes the threshold of the grade of the
+ * atmosphere (render/pipeline.js _applyGrade: 3.0 by day, 1.2 on a night atmosphere), luminance by three.js weights
+ * 0.2127, 0.7152, 0.0722 of the linear colour (WebGLProgram luminance()). So a lamp must sit between the two:
+ * above 1.2 with a margin, so that it glows at night, and below 3.0, so that it does not by day. On low there is no
+ * bloom: the lamp is just a bright emissive colour, far above what a lit surface gives, and reads as switched on.
+ * The numbers: head 0.896 x 2.4 = 2.15, tail 0.221 x 7.2 = 1.59, amber 0.383 x 5.2 = 1.99 (tests/tools/fleet-wear.test.mjs
+ * recomputes them). A red this bright goes salmon in the ACES tone mapping (1.6 of red is already 255, 80, 40): on low a
+ * tail lamp is a hot pink-orange lamp, on medium and high a red glow round a hot core; no lower number would pass 1.2.
+ * A burnt car's lamps have no glow (burnt() in this file).
+ */
+export const LAMPS = {
+  bloom: { day: 3.0, night: 1.2 },
+  head: { color: 0xf6f3ea, metal: 0.1, rough: 0.12, glow: 2.4 },
+  tail: { color: 0xff1a10, metal: 0.1, rough: 0.2, glow: 7.2 },
+  tailDim: { color: 0x5a0605, metal: 0.2, rough: 0.15, glow: 0.8 },     // a lamp that is off
+  amber: { color: 0xff8618, metal: 0, rough: 0.3, glow: 5.2 },
+};
+/** The brightness of a lamp in the HDR buffer: the luminance of its colour times its glow. */
+export function lampLuma(lamp) {
+  const c = new THREE.Color(lamp.color);
+  return (0.2126729 * c.r + 0.7151522 * c.g + 0.072175 * c.b) * lamp.glow;
+}
+const lamp = (l) => ({ color: l.color, metal: l.metal, rough: l.rough, glow: l.glow });
+
 // ------------------------------------------------------------------------------------------- paints
 /** Surface paints: sRGB colour, metalness, roughness, glow (emission in units of the colour). */
 export const C = {
@@ -18,6 +46,8 @@ export const C = {
   chrome: { color: 0xc9ccd0, metal: 1, rough: 0.14 },
   tyre: { color: 0x151515, metal: 0, rough: 0.93 },
   sidewall: { color: 0x1d1d1f, metal: 0, rough: 0.8 },
+  rubberRib: { color: 0x2a2b2e, metal: 0, rough: 0.5 },     // the rim-guard rib of a sidewall: smoother, a little lighter
+  bead: { color: 0x0e0e0f, metal: 0, rough: 0.96 },         // the rubber where the tyre meets the rim
   rimSilver: { color: 0xa3a8ae, metal: 0.92, rough: 0.28 },
   rimGrey: { color: 0x4a4e54, metal: 0.8, rough: 0.34 },
   rimDark: { color: 0x26282c, metal: 0.65, rough: 0.36 },
@@ -28,11 +58,11 @@ export const C = {
   hub: { color: 0x2e3033, metal: 0.7, rough: 0.5 },
   caliperRed: { color: 0xb3141a, metal: 0.2, rough: 0.4 },
   caliperGrey: { color: 0x3c3e42, metal: 0.5, rough: 0.5 },
-  head: { color: 0xf6f3ea, metal: 0.1, rough: 0.12, glow: 1.5 },
+  head: lamp(LAMPS.head),
   lamp: { color: 0x1d2024, metal: 0.7, rough: 0.12 },
-  tail: { color: 0xb80d0a, metal: 0.1, rough: 0.2, glow: 1.3 },
-  tailDim: { color: 0x5a0605, metal: 0.2, rough: 0.15, glow: 0.35 },
-  amber: { color: 0xff8618, metal: 0, rough: 0.3, glow: 0.9 },
+  tail: lamp(LAMPS.tail),
+  tailDim: lamp(LAMPS.tailDim),
+  amber: lamp(LAMPS.amber),
   seam: { color: 0x0a0a0b, metal: 0, rough: 0.9 },
   seat: { color: 0x151413, metal: 0, rough: 0.72 },
   seatRed: { color: 0xa0160f, metal: 0, rough: 0.55 },

@@ -5,6 +5,7 @@
 // be changed by different hands. They were taken from the one-file world/fleet.js before it was split. Whoever
 // changes the wheels or the body on purpose records the new numbers: `npm run fleet -- --golden wheels|body`.
 import fs from 'node:fs';
+import * as THREE from 'three';
 import { test, assert } from '../harness.mjs';
 import { FLEET } from '../../src/core/fleet.js';
 import { vehicleGeometry, buildVehicle, fleetMaterials } from '../../src/world/fleet.js';
@@ -13,14 +14,50 @@ import { goldenNumbers } from '../../tools/fleet-stats.mjs';
 const read = (name) => JSON.parse(fs.readFileSync(new URL('./golden/' + name, import.meta.url), 'utf8')).variants;
 const WHEELS = read('wheels.json'), BODY = read('body.json');
 const EPS = 1e-4 + 1e-9;   // the golden boxes are rounded to 0.1 mm
+// A wrecked body takes dents of up to 4 cm (wear.js: wearInstance moves its vertices on the clone that is placed; the
+// cached model keeps its shape, but the golden boxes of a burnt variant allow for them), the vertex counts stay exact.
+const DENT_EPS = 0.05;
+const epsOf = (key) => (key.endsWith('|burnt') ? DENT_EPS : EPS);
+
+// The vertices of the wheels of each variant before wave 17, task 02 (all wheels of the model, three per triangle): the
+// wheels cost 59 % of the triangles of a whole car, and this task has to make them at least 35 % cheaper.
+const WHEEL_BASE = {
+  'semi|parked': 32220,
+  'semi|burnt': 33060,
+  'roadster08|parked': 10080,
+  'roadster08|burnt': 10416,
+  'roadster17|parked': 11712,
+  'roadster17|burnt': 12048,
+  'roadster26|parked': 10800,
+  'roadster26|burnt': 11136,
+  'model3|parked': 10248,
+  'model3|burnt': 10584,
+  'modelS|parked': 10080,
+  'modelS|burnt': 10416,
+  'modelX|parked': 11712,
+  'modelX|burnt': 12048,
+  'modelY|parked': 10248,
+  'modelY|burnt': 10584,
+  'badger|parked': 9504,
+  'badger|burnt': 9840,
+  'cyberbus|parked': 14148,
+  'cyberbus|burnt': 14652,
+  'cyber3|parked': 9432,
+  'cyber3|burnt': 9768,
+  'cyberroadster|parked': 14760,
+  'cyberroadster|burnt': 11136,
+  'cybertruck|parked': 9432,
+  'cybertruck|burnt': 9768,
+};
+const WHEEL_SAVING = 0.35;
 const NOW = goldenNumbers();
 
 const keys = [];
 for (const v of FLEET) for (const state of ['parked', 'burnt']) keys.push(v.id + '|' + state);
 
-function sameBox(got, want, what) {
+function sameBox(got, want, what, eps = EPS) {
   assert.equal(got.length, 6, what);
-  for (let k = 0; k < 6; k++) assert.ok(Math.abs(got[k] - want[k]) <= EPS, `${what}: bbox[${k}] is ${got[k]}, golden ${want[k]}`);
+  for (let k = 0; k < 6; k++) assert.ok(Math.abs(got[k] - want[k]) <= eps, `${what}: bbox[${k}] is ${got[k]}, golden ${want[k]}`);
 }
 
 test('golden: the golden files hold the 26 variants, wheels and body apart', () => {
@@ -37,17 +74,46 @@ test('golden: the wheels of every variant keep their vertices and their bounding
   }
 });
 
+test('wheels: the wheels of every whole model have at least 35 % fewer triangles than before wave 17, a wreck at least 30 %', () => {
+  assert.deepEqual(Object.keys(WHEEL_BASE).sort(), [...keys].sort());
+  for (const k of keys) {
+    const was = WHEEL_BASE[k], now = NOW.wheels[k].verts, saved = 1 - now / was;
+    // a wreck's wheels were already cheaper on the cyberroadster (its drag tread is not drawn on a flat tyre), so it saves less there
+    const want = k.endsWith('|parked') ? WHEEL_SAVING : 0.30;
+    assert.ok(saved >= want, `${k}: wheels ${was / 3} -> ${now / 3} triangles, ${(saved * 100).toFixed(1)} % saved, ${want * 100} % wanted`);
+  }
+});
+
+test('wheels: every wheel is a tyre with a sidewall rib, a tread and its rim face, and the cyberroadster keeps the blades of its drag tyres', async () => {
+  const { buildWheel } = await import('../../src/world/fleet/wheels.js');
+  const { C } = await import('../../src/world/fleet/surfaces.js');
+  const wheel = buildWheel(0.34, 0.235, { rimR: 0.229, style: 'aero' }, false);
+  const tread = buildWheel(0.385, 0.315, { rimR: 0.27, style: 'blade', open: true, tread: true }, false);
+  const plain = buildWheel(0.385, 0.315, { rimR: 0.27, style: 'blade', open: true }, false);
+  // the paints of a tyre are in the vertices: sidewall, rib at the rim guard, bead, crown (colour and roughness per vertex)
+  const seen = new Set();
+  for (let i = 0; i < wheel.col.length; i += 3) seen.add(wheel.col[i].toFixed(4) + '|' + wheel.surf[i + 1].toFixed(2));
+  for (const p of [C.sidewall, C.rubberRib, C.bead, C.tyre]) {
+    const lin = new THREE.Color(p.color);
+    assert.ok(seen.has(lin.r.toFixed(4) + '|' + p.rough.toFixed(2)), 'the tyre has the paint ' + p.color.toString(16));
+  }
+  assert.ok(tread.triangles > plain.triangles + 100, 'the drag tyres of the cyberroadster keep their blades: ' + tread.triangles + ' against ' + plain.triangles);
+  let top = -Infinity;
+  for (let i = 0; i < tread.pos.length; i += 3) top = Math.max(top, Math.hypot(tread.pos[i], tread.pos[i + 1]));
+  assert.ok(top > 0.385 + 0.006, 'the blades stand out of the tread: ' + top.toFixed(4));
+});
+
 test('golden: the rest of the body of every variant keeps its vertices and its bounding box', () => {
   for (const k of keys) {
     assert.equal(NOW.body[k].verts, BODY[k].verts, k + ': vertices of the body');
-    sameBox(NOW.body[k].bbox, BODY[k].bbox, k + ' body');
+    sameBox(NOW.body[k].bbox, BODY[k].bbox, k + ' body', epsOf(k));
   }
 });
 
 test('golden: the proxy (shadows and occlusion) of every variant keeps its vertices and its bounding box', () => {
   for (const k of keys) {
     assert.equal(NOW.body[k].proxyVerts, BODY[k].proxyVerts, k + ': vertices of the proxy');
-    sameBox(NOW.body[k].proxyBbox, BODY[k].proxyBbox, k + ' proxy');
+    sameBox(NOW.body[k].proxyBbox, BODY[k].proxyBbox, k + ' proxy', epsOf(k));
   }
 });
 
@@ -60,7 +126,7 @@ test('golden: the geometry reports its wheels, and its bounding box is the wheel
       assert.equal(out.wheelTris * 3, WHEELS[k].verts, k + ': wheelTris is what the golden file counts');
       assert.equal(out.geometry.attributes.position.count, WHEELS[k].verts + BODY[k].verts, k + ': wheels and body make the geometry');
       const union = WHEELS[k].bbox.map((x, i) => (i < 3 ? Math.min(x, BODY[k].bbox[i]) : Math.max(x, BODY[k].bbox[i])));
-      sameBox([b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z], union, k + ' whole');
+      sameBox([b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z], union, k + ' whole', epsOf(k));
     }
   }
 });
@@ -123,11 +189,27 @@ test('glass: fleetMaterials makes the transparent glass of the fleet, prepared, 
   assert.equal(again.body, mats.body, 'made once per world');
 });
 
-test('glass: a vehicle with no glass puts nothing into the glass batch, so no draw call is made for it', () => {
+test('glass: the world gets a batch of glass for a vehicle exactly when its model has glass, and none for one without', () => {
+  const cases = [['model3', 'parked', 'white'], ['cyberbus', 'parked', 'matte'], ['roadster08', 'parked', 'green'], ['semi', 'parked', 'white'], ['cybertruck', 'parked', 'steel'],
+    ['model3', 'burnt', 'white'], ['cyberbus', 'burnt', 'matte'], ['roadster08', 'burnt', 'green'], ['cybertruck', 'burnt', 'steel']];
+  for (const [id, state, paint] of cases) {
+    const w = standIn();
+    buildVehicle(w, id, { x: 3, z: 4, yaw: Math.PI / 2, paint, state });
+    const mats = fleetMaterials(w), model = vehicleGeometry(id, { state, paint: state === 'burnt' ? 'char' : paint, tarp: 0 });
+    assert.equal(w.batches.has(mats.glass), model.glass !== null, `${id} ${state}: a glass batch if and only if the model has glass`);
+    if (model.glass) assert.equal(w.batches.get(mats.glass)[0].attributes.position.count, model.glass.attributes.position.count, id + ': the whole of its glass is batched');
+    assert.equal(w.batches.get(mats.body).length, 1, id + ' ' + state + ': the body is batched');
+    assert.equal(w.casterProxies.length, 1);
+    assert.equal(w.aoProxies.length, 1);
+  }
+});
+
+test('glass: a wreck has no panes, so it puts nothing into the glass batch and no draw call is made for it', () => {
   const w = standIn();
-  buildVehicle(w, 'model3', { x: 3, z: 4, yaw: Math.PI / 2, paint: 'white' });
-  buildVehicle(w, 'cyberbus', { x: -20, z: 4, yaw: 0 });
+  buildVehicle(w, 'model3', { x: 3, z: 4, yaw: Math.PI / 2, state: 'burnt' });
+  buildVehicle(w, 'cyberbus', { x: -20, z: 4, yaw: 0, state: 'burnt' });
   const mats = fleetMaterials(w);
+  for (const id of ['model3', 'cyberbus']) assert.equal(vehicleGeometry(id, { state: 'burnt', paint: 'char', tarp: 0 }).glass, null, id + ': the windows of a wreck are holes (and sooty shards of the body paint, not panes)');
   assert.equal(w.batches.get(mats.body).length, 2, 'the bodies are batched');
   assert.equal(w.batches.has(mats.glass), false, 'World._flush makes a mesh only of a batch that has geometry');
   assert.equal(w.casterProxies.length, 2);

@@ -5,10 +5,11 @@
 //   1. the body builder of its look.body (bodies/): axles, hull, strips, mirrors, the open car's seats
 //   2. addCabin   (interior.js)  the cabin of a closed model
 //   3. addDetails (details.js)   wipers, gaps, handles, grilles
-//   4. applyWear  (wear.js)      lacquer, dirt, dents and soot, by the seed of the place
+//   4. applyWear  (wear.js)      what every example of a burnt model shares: the broken windows, the melted lamps
 //      the tarpaulin, over everything
 //   5. Car.finish: the wheels, the body and the wheels merged, the glass split off the body, the low proxy hull
-// Stages 2 to 4 are stubs for now.
+// The cache holds the model; the wear of a place (lacquer, dirt, scuffs, soot, rust, dents) is put on the clone that
+// buildVehicle places, by the seed of the place (wear.js wearInstance), so that no variant of the cache is needed.
 
 import * as THREE from 'three';
 import { vehicleOf, pickPaint } from '../../core/fleet.js';
@@ -16,7 +17,7 @@ import { Car } from './car.js';
 import { BODIES } from './bodies/index.js';
 import { addCabin } from './interior.js';
 import { addDetails } from './details.js';
-import { applyWear } from './wear.js';
+import { applyWear, wearInstance } from './wear.js';
 import { fleetMaterials } from './materials.js';
 
 const GEOMETRIES = new Map();
@@ -46,7 +47,8 @@ export function vehicleGeometry(id, o = {}) {
     addDetails(c);
     applyWear(c);
     if (tarp) c.tarp(v.length * 0.05, TARPS[tarp - 1]);
-    out = { ...c.finish(), size: v };
+    // the arches of the wheels, for the dirt of a place (wearInstance)
+    out = { ...c.finish(), size: v, arches: c.axles.filter((a) => !a.open && a.ra > 0).map((a) => ({ x: a.x, y: a.y, ra: a.ra })) };
     GEOMETRIES.set(key, out);
   }
   return out;
@@ -61,11 +63,14 @@ export function buildVehicle(w, id, o = {}) {
   const v = vehicleOf(id);
   if (!v) throw new Error('no such vehicle: ' + id);
   const state = o.state === 'burnt' ? 'burnt' : 'parked';
-  const paint = o.paint ?? pickPaint(id, o.seed ?? (o.x || 0) * 7.13 + (o.z || 0) * 3.71);
+  const seed = o.seed ?? (o.x || 0) * 7.13 + (o.z || 0) * 3.71;
+  const paint = o.paint ?? pickPaint(id, seed);
   const model = vehicleGeometry(id, { state, paint, tarp: o.tarp });
   const mats = fleetMaterials(w);
   const m = new THREE.Matrix4().makeRotationY(o.yaw || 0).setPosition(o.x || 0, o.y || 0, o.z || 0);
-  w._addGeo(mats.body, model.geometry.clone().applyMatrix4(m));
+  // the wear of this place, on a copy of the cached geometry (the wheels, the last wheelTris triangles, are left alone)
+  const body = wearInstance(model.geometry.clone(), seed, { id, state, paint, wheelTris: model.wheelTris, arches: model.arches });
+  w._addGeo(mats.body, body.applyMatrix4(m));
   if (model.glass) w._addGeo(mats.glass, model.glass.clone().applyMatrix4(m));
   const shadow = model.proxy.clone().applyMatrix4(m);
   w.casterProxies.push(shadow);
