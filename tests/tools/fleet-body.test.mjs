@@ -373,14 +373,74 @@ test('silhouettes: the side profiles of the six pairs differ by 3 % of the heigh
   }
 });
 
+/**
+ * The top line of a model: the greatest height of its body (glass and roof included, wheels and mirrors apart) in each of `shares`
+ * equal shares of its length, from the nose (+x) to the tail. It reads the vertices of vehicleGeometry and nothing a builder says
+ * about itself, so a builder cannot move the number by moving its own keys.
+ */
+function topLine(id, shares = 12) {
+  const v = vehicleOf(id), out = whole(id), top = new Array(shares).fill(0);
+  for (const t of [...bodyTris(out, false), ...trisOf(out.glass)]) {
+    for (let k = 0; k < 9; k += 3) {
+      const s = Math.min(shares - 1, Math.max(0, Math.floor(((v.length / 2 - t[k]) / v.length) * shares)));
+      if (t[k + 1] > top[s]) top[s] = t[k + 1];
+    }
+  }
+  return top;
+}
+/** The greatest difference of height between two top lines, metres. */
+const lineGap = (a, b) => Math.max(...a.map((y, i) => Math.abs(y - b[i])));
+
+// Task F2. The independent check of 28 November took the top line of each model in 12 shares of its length: Model 3 and Model S were
+// 0.09 m apart at most (heights 1.44 and 1.43, lengths 4.72 and 5.02: the pair had not come apart in wave 17, it had come closer, 0.11),
+// the other five pairs 0.28, 0.53, 0.48, 0.31 and 0.33 m. The two saloons have to be 0.20 m apart, and no other pair may close by
+// more than 0.02 m.
+const LINE_GAP = {
+  'model3|modelS': 0.2, 'modelX|modelY': 0.28 - 0.02, 'model3|modelX': 0.53 - 0.02, 'modelS|modelX': 0.48 - 0.02, 'model3|modelY': 0.31 - 0.02, 'modelS|modelY': 0.33 - 0.02,
+};
+test('silhouettes: the top line of Model 3 and Model S differs by 0.20 m (12 equal shares of the length), no other pair of the four closes by more than 0.02 m', () => {
+  const lines = Object.fromEntries(FOUR.map((id) => [id, topLine(id)]));
+  for (const id of FOUR) assert.equal(lines[id].length, 12);
+  const bad = [];
+  for (const [pair, least] of Object.entries(LINE_GAP)) {
+    const [a, b] = pair.split('|'), gap = lineGap(lines[a], lines[b]);
+    if (gap < least - 1e-9) bad.push(`${a} / ${b}: ${gap.toFixed(3)} m, under ${least.toFixed(2)} m`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+/** The share of the length, from the nose, where the roof ends: the end of the last of `shares` shares whose top line is within `drop` metres of the height of the model. */
+function roofEnd(id, drop = 0.06, shares = 48) {
+  const h = vehicleOf(id).height;
+  let last = 0;
+  topLine(id, shares).forEach((y, i) => { if (y >= h - drop) last = i + 1; });
+  return last / shares;
+}
+/** The share of the length, from the nose, where the top line first reaches `y` metres: how far back the windscreen has climbed into the roof. */
+const reach = (id, y, shares = 48) => topLine(id, shares).findIndex((h) => h >= y) / shares;
+
+test('silhouettes: Model S is the liftback (a long hood, a roof that holds on towards a low tail), Model 3 the saloon (a short roof, then a level lid)', () => {
+  const r3 = roofEnd('model3'), rS = roofEnd('modelS');
+  // before F2 the roof of the S ended 0.04 of the length in front of the roof of the 3 (0.69 against 0.73)
+  assert.ok(rS >= r3 + 0.04, `the roof of the S ends at ${rS.toFixed(3)} of the length, the saloon's at ${r3.toFixed(3)}: it has to end 0.04 further back`);
+  // the hood: the windscreen of the S has not climbed to 1.2 m 0.08 of the length after the saloon's (before F2: 0.02)
+  const w3 = reach('model3', 1.2), wS = reach('modelS', 1.2);
+  assert.ok(wS >= w3 + 0.08, `the windscreen reaches 1.2 m at ${wS.toFixed(3)} of the length on the S, ${w3.toFixed(3)} on the 3: a hood 0.08 longer`);
+  // the lid: level over the last two twelfths of the saloon, still falling on the liftback, and the S ends lower
+  const t3 = topLine('model3'), tS = topLine('modelS');
+  assert.ok(Math.abs(t3[10] - t3[11]) <= 0.04, `the lid of the saloon is level: ${t3[10].toFixed(2)} and ${t3[11].toFixed(2)} m`);
+  assert.ok(tS[10] - tS[11] >= 0.1, `the liftback keeps falling: ${tS[10].toFixed(2)} and ${tS[11].toFixed(2)} m`);
+  assert.ok(tS[11] <= t3[11] - 0.03, `the S ends lower than the 3: ${tS[11].toFixed(2)} and ${t3[11].toFixed(2)} m`);
+});
+
 test('silhouettes: the shapes are the ones asked for: a saloon with a boot lid, a long liftback, a fastback crossover, a tall upright one', () => {
   const P = Object.fromEntries(FOUR.map((id) => [id, profile(id)]));
   const at = (id, u) => P[id][Math.min(20, Math.floor(u * 21))];
-  // the boot: a flat lid behind a steep rear window (Model 3) against a roof that keeps falling to the tail (S, Y)
-  assert.ok(at('model3', 0.05) < at('model3', 0.25) - 0.15, 'Model 3: a rear window that drops to a lid');
+  // the boot: a flat lid behind a steep rear window that starts at 0.36 of the length from the tail (Model 3) against a roof that keeps falling to the tail (S, Y)
+  assert.ok(at('model3', 0.05) < at('model3', 0.36) - 0.15, 'Model 3: a rear window that drops to a lid');
   assert.ok(at('modelX', 0.05) > at('model3', 0.05) + 0.1 && at('modelX', 0.05) > at('modelS', 0.05) + 0.1, 'Model X: a tall tail');
   // the liftback of the S falls lower towards the tail than the Y's fastback (the profile, a share of the height, at 5 % and 15 %
-  // of the length from the tail: the S 0.66 and 0.78, the Y 0.74 and 0.85): a margin of 0.05 and 0.04 under what they are
+  // of the length from the tail: the S 0.66 and 0.80, the Y 0.74 and 0.85): a margin of 0.05 and 0.01 under what they are
   assert.ok(at('modelS', 0.05) < at('modelY', 0.05) - 0.05, 'S: a tail lower than the Y at the very end');
   assert.ok(at('modelS', 0.15) < at('modelY', 0.15) - 0.04, 'S: a roof that has fallen further towards the tail than the Y');
   // the tallest part of each roof
