@@ -2,7 +2,7 @@
 
 **Требования:** R01, R02, R03i, R04i, G01, G03
 **Зависит от:** 01
-**Зона:** `src/world/fleet/bodies/` · `src/world/fleet/car.js` · `src/world/fleet/mesher.js` · `src/world/fleet/interior.js` · `src/world/fleet/details.js` · `src/core/fleet.js` · `tests/core/fleet.test.mjs` · `tests/tools/golden/body.json` · `tests/tools/fleet-body.test.mjs`
+**Зона:** `src/world/fleet/bodies/` · `src/world/fleet/car.js` · `src/world/fleet/mesher.js` · `src/world/fleet/interior.js` · `src/world/fleet/details.js` · `src/core/fleet.js` · `tests/core/fleet.test.mjs` · `tests/tools/golden/body.json` · `tests/tools/fleet-body.test.mjs` · `src/world/fleet/materials.js` · `tests/tools/fleet-budget.test.mjs`
 **Волна:** 2
 **Ревью:** нет
 **Модель:** сильная
@@ -37,3 +37,9 @@
 ## Чего не делать
 
 Не трогать колёса, краску, свет, износ и вмятины (`wheels.js`, `surfaces.js`, `wear.js`) — это таск 02; коллайдеры, раскладки карт, `level.js` и `mapbuild.js` — таск 04. Прокси теней и AO не увеличивать.
+
+## Дополнение после ревью таска 01 (оркестратор, 28.11)
+
+- **Зона шире на `src/world/fleet/materials.js`** (настройка стекла: тонировка, отражение среды, прозрачность — история 7) и на **`tests/tools/fleet-budget.test.mjs`**. Больше эти файлы никто не правит.
+- **Блокирующее по ревью 01 (дословное условие):** `tests/tools/fleet-budget.test.mjs:57-59` — тест «the glass may cost one draw call more per chunk with a vehicle, and no more» прибавляет вызовы к измеренным `m.calls`, а они равны числу клеток только пока стекла нет; после отделения стекла первое утверждение (ждёт пустой список) краснеет. Условие: сценарий задаёт `calls = cells + extra` абсолютно, чтобы тест держался и без стекла, и со стеклом. Правка — до сдачи таска, в твоей зоне.
+- **Опознание стекла:** стекло в `Car` отделено по краске: `Car.out(paint)` направляет `C.glass` и `C.clear` в `car.g` (прозрачная геометрия), остальное в `car.m`. У побитых стёкла выбиты (`car.js:222`); осколки, которые ставит таск 02, идут в `car.m` тёмной краской (непрозрачные), а не краской стекла.
