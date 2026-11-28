@@ -27,6 +27,9 @@ import { createPlayerShadow } from './player/shadow.js';
 import { switchMap, ensureMap, snapMap, mapLamps } from './game/maps.js';
 import { routesFor } from './core/routes.js';
 import { createWhatsNew } from './ui/whatsnew.js';
+import { createTouch } from './player/touch.js';
+import { touchModeFor, touchQuery, qualityFor, scansFor } from './core/touch.js';
+import { TOUCH } from './core/rules.js';
 
 const STEP = 1 / PHYSICS_HZ;
 
@@ -34,6 +37,12 @@ class Game {
   constructor() {
     this.settings = loadSettings();
     setLang(this.settings.lang);
+    // wave 16: touch play. The class on <body> turns the touch interface on (styles.css); a touch device starts on the
+    // light quality until the player picks one himself (it stays in memory: only a choice is a setting)
+    this.touchOn = this.detectTouch();
+    document.body.classList.toggle('touch', this.touchOn);
+    this.savedQuality = this.settings.quality;
+    this.settings.quality = qualityFor({ touch: this.touchOn, chosen: !!this.settings.qualityChosen, saved: this.settings.quality });
     this.t = t;
     this.state = 'loading';   // loading | menu | playing | paused | dead | victory | shop
     this.time = 0;
@@ -56,7 +65,7 @@ class Game {
     await new Promise((r) => setTimeout(r, 30));
 
     try {
-      this.gr = createPipeline(canvas, this.settings);
+      this.gr = createPipeline(canvas, this.settings, { pixelCap: this.touchOn ? TOUCH.pixelCap : 2 });
       if (!this.gr.renderer.capabilities.isWebGL2) throw new Error('webgl2');
     } catch (e) {
       this.hud.setLoading(0, t('webglFail'));
@@ -70,8 +79,9 @@ class Game {
     this.gr.applyAtmosphere('block');
 
     const aniso = Math.min(QUALITY[this.settings.quality].aniso, this.gr.renderer.capabilities.getMaxAnisotropy());
-    // Photoscans are optional files. The setting and ?noscans in the address leave them out.
-    const scans = this.settings.scans !== false && !new URLSearchParams(location.search).has('noscans');
+    // Photoscans are optional files. The setting and ?noscans in the address leave them out; a touch device leaves them
+    // out too until the player switches them on (or ?scans), see core/touch scansFor.
+    const scans = this.scansWanted();
     const pack = await loadTexturePack({ aniso, scans, onProgress: (p, id) => this.hud.setLoading(p * 0.68, t('loadTextures') + ' · ' + id) });
     this.textures = pack.sets;
     this.texturePack = pack;
@@ -108,13 +118,15 @@ class Game {
     });
     window.addEventListener('keydown', (e) => this.onKey(e));
     canvas.addEventListener('click', () => {
-      if (this.state === 'playing' && !this.input.locked) this.input.lock();
+      if (this.state === 'playing' && !this.input.locked && !this.touchOn) this.input.lock();
     });
     // ---- wave 11: gamepad, big map (M), key binding screen
     this.pad = createGamepad(this);
     this.bigMap = createBigMap(this);
     this.keys = createKeyScreen(this);
     this.whatsnew = createWhatsNew(this);   // wave 15: the version and the "What's new" window in the main menu
+    // ---- wave 16: the touch layer (buttons, floating stick, look finger); inert unless this.touchOn
+    this.touch = createTouch(this);
     this.hud.refreshBindings();
 
     // compile shaders now so the first frames of play do not stutter
@@ -133,7 +145,41 @@ class Game {
   }
 
   // ------------------------------------------------------------ settings
-  saveSettings() { saveSettings(this.settings); }
+  saveSettings() {
+    // a touch device's light default is no choice of the player: what a mouse and keyboard had stays in the file
+    const light = this.touchOn && !this.settings.qualityChosen;
+    saveSettings(light ? { ...this.settings, quality: this.savedQuality } : this.settings);
+  }
+
+  // ---- wave 16: touch play
+  /** Should it be played with fingers? The address (?touch, ?notouch), the setting, then what the device says (core/touch). */
+  detectTouch() {
+    let coarse = false, anyFine = false;
+    try {
+      coarse = matchMedia('(pointer: coarse)').matches;
+      anyFine = matchMedia('(any-pointer: fine)').matches;
+    } catch (e) { /* a browser without the media queries: the touch points alone decide */ }
+    return touchModeFor({
+      coarse, anyFine, maxTouchPoints: navigator.maxTouchPoints || 0,
+      query: touchQuery(location.search), setting: this.settings.touchMode,
+    });
+  }
+
+  /** Are the photoscans loaded (at the next start of the page)? See core/touch scansFor. */
+  scansWanted() {
+    return scansFor({ touch: this.touchOn, search: location.search, setting: this.settings.scans, chosen: !!this.settings.scansChosen });
+  }
+
+  /** The touch setting changed (settings screen): switch the touch interface on or off without a reload. */
+  applyTouchMode() {
+    const on = this.detectTouch();
+    if (on === this.touchOn) return;
+    this.touchOn = on;
+    document.body.classList.toggle('touch', on);
+    if (this.gr) this.gr.setPixelCap(on ? TOUCH.pixelCap : 2);
+    if (this.touch) this.touch.setActive(on);
+    if (this.hud) { this.hud.syncSettings(); this.hud.refreshBindings(); }
+  }
 
   applyQuality(name, fromUser = false) {
     if (!QUALITY[name]) return;
@@ -216,7 +262,7 @@ class Game {
     this.gr.viewScene.visible = true;
     this.testMode = !!opts.noLock;
     // a gamepad press is no user gesture: the browser would refuse the lock, so the pad plays without it
-    if (!opts.noLock && this.lastDevice !== 'pad') this.input.lock();
+    if (!opts.noLock && !this.touchOn && this.lastDevice !== 'pad') this.input.lock();
   }
 
   restart() { this.startGame({ noLock: this.testMode }); }
@@ -282,7 +328,7 @@ class Game {
     this.audio.resume();
     this.last = performance.now();
     // a click on the button is a user gesture; a refusal leaves the canvas click. A gamepad press is none.
-    if (!this.testMode && this.lastDevice !== 'pad') this.input.lock();
+    if (!this.testMode && !this.touchOn && this.lastDevice !== 'pad') this.input.lock();
   }
 
   /** "Revive at wave N": the scene is cleared, the checkpoint of that wave comes back and the wave starts again. */
@@ -317,7 +363,7 @@ class Game {
     this.hud.showHud(true);
     this.gr.viewScene.visible = true;
     this.last = performance.now();
-    if (!this.testMode && this.lastDevice !== 'pad') this.input.lock();
+    if (!this.testMode && !this.touchOn && this.lastDevice !== 'pad') this.input.lock();
   }
 
   pause() {
@@ -344,7 +390,7 @@ class Game {
       this.audio.resume();
       this.last = performance.now();
     };
-    if (this.testMode || this.lastDevice === 'pad') { go(); return; }
+    if (this.testMode || this.touchOn || this.lastDevice === 'pad') { go(); return; }   // a finger or a pad never has the mouse locked
     // Back into the fight only when the browser hands the mouse back. A click on the button always
     // does. The Esc key does not count as a user gesture, so there the menu simply stays open.
     this.input.lock().then((ok) => { if (ok) go(); });
@@ -371,7 +417,7 @@ class Game {
    * the click that can lock). Gamepad play never asks for the lock, so nothing it does pauses here.
    */
   onPointerLockChange(locked, wasLocked = true) {
-    if (!locked && (wasLocked || this.lastDevice !== 'pad') && this.state === 'playing' && !this.testMode) this.pause();
+    if (!locked && (wasLocked || this.lastDevice !== 'pad') && this.state === 'playing' && !this.testMode && !this.touchOn) this.pause();
   }
 
   onPlayerDeath() {
@@ -440,6 +486,7 @@ class Game {
     // ---- wave 11: the gamepad feeds input before anything reads it (it may pause or resume);
     // the big map answers its key and closes outside of play
     if (this.pad) this.pad.poll(dt);
+    if (this.touch) this.touch.poll(dt);   // wave 16: fingers feed the same input layer, before anything reads it
     if (this.bigMap) this.bigMap.update(dt);
     const realDt = raw;
     const st = this.state;

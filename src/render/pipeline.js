@@ -192,9 +192,10 @@ const hexRgb = (hex, out) => out.set(((hex >> 16) & 255) / 255, ((hex >> 8) & 25
 const LAMP_INTENSITY = 70;
 
 export class GameRenderer {
-  constructor(canvas, settings) {
+  constructor(canvas, settings, opts = {}) {
     this.canvas = canvas;
     this.settings = settings;
+    this.pixelCap = opts.pixelCap || 2;   // largest device pixel ratio drawn at; wave 16: a touch device asks for TOUCH.pixelCap
     this.qualityName = settings.quality;
     this.q = QUALITY[this.qualityName];
     this.noAO = new Set();
@@ -544,8 +545,16 @@ export class GameRenderer {
 
   // ----------------------------------------------------------- composer
   _pixelRatio() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.pixelCap);
     return Math.max(0.5, dpr * this.q.renderScale);
+  }
+
+  /** The largest device pixel ratio the picture is drawn at (2 by default, 1.5 on a touch device); the buffers are rebuilt. */
+  setPixelCap(cap) {
+    cap = cap || 2;
+    if (cap === this.pixelCap) return;
+    this.pixelCap = cap;
+    this._buildComposer();
   }
 
   _buildComposer() {
@@ -1004,4 +1013,4 @@ varying float vMacroUp;`)
  * The render pipeline: scene, camera, weapon pass, post processing, cascaded shadows.
  * Returns the pipeline object with scene, camera, render(dt), resize(), setQuality(q), sun.
  */
-export function createPipeline(canvas, settings) { return new GameRenderer(canvas, settings); }
+export function createPipeline(canvas, settings, opts) { return new GameRenderer(canvas, settings, opts); }

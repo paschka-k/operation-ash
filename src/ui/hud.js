@@ -18,6 +18,21 @@ function el(tag, cls, html) {
   return e;
 }
 
+// Wave 16: the icons of the touch buttons (24 x 24, drawn with the text colour); the layer positions them (player/touch.js)
+const TOUCH_ICONS = {
+  fire: '<circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="8"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/>',
+  aim: '<circle cx="12" cy="12" r="7.5"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>',
+  jump: '<path d="M5.5 13.5l6.5-6.5 6.5 6.5M5.5 19.5l6.5-6.5 6.5 6.5"/>',
+  crouch: '<path d="M12 3.5v12M6 10.5l6 6 6-6M5 20.5h14"/>',
+  reload: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v5h-5"/>',
+  grenade: '<ellipse cx="12" cy="15" rx="6" ry="6.8"/><path d="M9.5 8.2h5l.8-3.2h-6.6zM15.5 5l3-1.5"/>',
+  prev: '<path d="M15.5 5l-8 7 8 7z" fill="currentColor"/>',
+  next: '<path d="M8.5 5l8 7-8 7z" fill="currentColor"/>',
+  pause: '<rect x="6.5" y="4.5" width="4" height="15" fill="currentColor" stroke="none"/><rect x="13.5" y="4.5" width="4" height="15" fill="currentColor" stroke="none"/>',
+};
+const TOUCH_BUTTONS = ['fire', 'aim', 'jump', 'crouch', 'reload', 'grenade', 'prev', 'next', 'pause'];
+const touchButtonHtml = (id) => `<div class="t-btn t-${id}" data-tb="${id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${TOUCH_ICONS[id]}</svg></div>`;
+
 export class HUD {
   constructor(game) {
     this.game = game;
@@ -62,8 +77,19 @@ export class HUD {
           <div class="reload" id="h-reload"><div class="reload-bar"><div class="reload-fill" id="h-rfill"></div></div><div class="reload-txt" data-t="reload"></div></div>
           <div class="ammo-warn" id="h-awarn"></div>
           <div class="grenades hidden" id="h-gren"></div></div>
+      </div>
+      <div class="touch-layer" id="t-layer">
+        <div class="t-home" id="t-home"></div>
+        <div class="t-stick hidden" id="t-stick"><i class="t-base"></i><i class="t-knob"></i></div>
+        ${TOUCH_BUTTONS.map(touchButtonHtml).join('')}
+        <div class="t-slots hidden" id="t-slots"></div>
       </div>`;
     r.appendChild(this.hud);
+
+    // wave 16: the screen that asks for the phone to be turned (in the portrait position; styles.css shows it)
+    const rot = el('div', 'rotate-screen', `<div class="rotate-phone"></div><div class="rotate-t" data-t="rotateTitle"></div><div class="rotate-s" data-t="rotateSub"></div>`);
+    rot.id = 'rotate';
+    r.appendChild(rot);
 
     // -------------------------------------------------------------- screens
     const mk = (id, html, cls = '') => {
@@ -87,8 +113,9 @@ export class HUD {
         <button class="btn primary" id="btn-play" data-t="play"></button>
         <button class="btn" id="btn-settings" data-t="settings"></button>
         <button class="btn" id="btn-controls" data-t="controls"></button>
-        <div class="mini-ctl">${['move', 'jump', 'sprint', 'fire', 'aim', 'reload', 'switch', 'grenade', 'inventory', 'pause'].map((k) => `<div><span data-t="ctl_${k}"></span><b data-k="${k}" data-kp="1"></b></div>`).join('')}</div>
-        <div class="hint" data-t="hintStart"></div>
+        <div class="mini-ctl only-kbm">${['move', 'jump', 'sprint', 'fire', 'aim', 'reload', 'switch', 'grenade', 'inventory', 'pause'].map((k) => `<div><span data-t="ctl_${k}"></span><b data-k="${k}" data-kp="1"></b></div>`).join('')}</div>
+        <div class="hint only-kbm" data-t="hintStart"></div>
+        <div class="hint only-touch" data-t="hintStartTouch"></div>
       </div>`);
 
     mk('pause', `
@@ -106,26 +133,28 @@ export class HUD {
     mk('settings', `
       <div class="panel settings">
         <div class="logo small" data-t="settings"></div>
-        <div class="mainkeys" id="mainkeys">
+        <div class="mainkeys only-kbm" id="mainkeys">
           <div class="mk-title" data-t="mainKeys"></div>
           ${['grenade', 'inventory', 'map'].map((k) => `<div class="ctl"><span class="ctl-name" data-t="ctl_${k}"></span><span class="ctl-key" data-k="${k}"></span><span class="ctl-pad" data-pk="${k}"></span></div>`).join('')}
           <button class="btn" id="btn-mkeys" data-t="keysBtn"></button>
         </div>
-        <label class="row"><span data-t="sens"></span><input type="range" id="s-sens" min="0.2" max="3" step="0.05"><output id="o-sens"></output></label>
+        <label class="row only-touch"><span data-t="touchSens"></span><input type="range" id="s-tsens" min="0.3" max="3" step="0.05"><output id="o-tsens"></output></label>
+        <label class="row only-kbm"><span data-t="sens"></span><input type="range" id="s-sens" min="0.2" max="3" step="0.05"><output id="o-sens"></output></label>
         <label class="row"><span data-t="fov"></span><input type="range" id="s-fov" min="60" max="105" step="1"><output id="o-fov"></output></label>
         <label class="row"><span data-t="volume"></span><input type="range" id="s-vol" min="0" max="1" step="0.05"><output id="o-vol"></output></label>
         <label class="row"><span data-t="quality"></span><select id="s-quality">${qOpts}</select></label>
         <label class="row"><span data-t="language"></span><select id="s-lang"><option value="ru">Русский</option><option value="en">English</option></select></label>
         <label class="row chk"><input type="checkbox" id="s-sound"><span data-t="soundOn"></span></label>
         <label class="row chk"><input type="checkbox" id="s-auto"><span data-t="autoQuality"></span></label>
-        <label class="row chk"><input type="checkbox" id="s-inv"><span data-t="invertY"></span></label>
-        <label class="row chk"><input type="checkbox" id="s-fps"><span data-t="showFps"></span></label>
+        <label class="row chk"><input type="checkbox" id="s-inv"><span class="only-kbm" data-t="invertY"></span><span class="only-touch" data-t="invertYTouch"></span></label>
+        <label class="row chk"><input type="checkbox" id="s-fps"><span class="only-kbm" data-t="showFps"></span><span class="only-touch" data-t="showFpsTouch"></span></label>
         <label class="row chk" id="row-scans"><input type="checkbox" id="s-scans"><span data-t="scans"></span></label>
         <label class="row"><span data-t="radarEnemies"></span><select id="s-renemy"><option value="fired" data-t="re_fired"></option><option value="all" data-t="re_all"></option></select></label>
-        <label class="row"><span data-t="padSens"></span><input type="range" id="s-psens" min="0.3" max="3" step="0.05"><output id="o-psens"></output></label>
-        <label class="row chk"><input type="checkbox" id="s-pinv"><span data-t="padInvertY"></span></label>
-        <label class="row"><span data-t="padLayout"></span><select id="s-playout"><option value="auto" data-t="pl_auto"></option><option value="xbox">Xbox</option><option value="playstation">PlayStation</option><option value="nintendo">Nintendo</option></select></label>
-        <button class="btn" id="btn-keys" data-t="keysBtn"></button>
+        <label class="row pad-set"><span data-t="padSens"></span><input type="range" id="s-psens" min="0.3" max="3" step="0.05"><output id="o-psens"></output></label>
+        <label class="row chk pad-set"><input type="checkbox" id="s-pinv"><span data-t="padInvertY"></span></label>
+        <label class="row pad-set"><span data-t="padLayout"></span><select id="s-playout"><option value="auto" data-t="pl_auto"></option><option value="xbox">Xbox</option><option value="playstation">PlayStation</option><option value="nintendo">Nintendo</option></select></label>
+        <label class="row"><span data-t="touchMode"></span><select id="s-touch"><option value="auto" data-t="tm_auto"></option><option value="on" data-t="tm_on"></option><option value="off" data-t="tm_off"></option></select></label>
+        <button class="btn only-kbm" id="btn-keys" data-t="keysBtn"></button>
         <button class="btn" id="btn-sback" data-t="back"></button>
       </div>`);
 
@@ -134,7 +163,10 @@ export class HUD {
     mk('controls', `
       <div class="panel controls">
         <div class="logo small" data-t="controls"></div>
-        <div class="ctl-grid">${ctl}</div>
+        <div class="touch-scheme only-touch">
+          ${['move', 'look', 'fire', 'aim', 'jump', 'weapons', 'map'].map((k) => `<div class="ts-line" data-t="tc_${k}"></div>`).join('')}
+        </div>
+        <div class="ctl-grid only-kbm">${ctl}</div>
         <button class="btn" id="btn-cback" data-t="back"></button>
       </div>`);
 
@@ -197,16 +229,19 @@ export class HUD {
     bind('s-sens', 'o-sens', 'sens', (v) => v.toFixed(2));
     bind('s-fov', 'o-fov', 'fov', (v) => Math.round(v) + '°');
     bind('s-vol', 'o-vol', 'volume', (v) => Math.round(v * 100) + '%', (v) => g.audio.setVolume(v));
-    q('s-quality').addEventListener('change', (e) => { s.quality = e.target.value; g.applyQuality(s.quality, true); g.saveSettings(); });
+    q('s-quality').addEventListener('change', (e) => { s.quality = e.target.value; s.qualityChosen = true; g.applyQuality(s.quality, true); g.saveSettings(); });
     q('s-lang').addEventListener('change', (e) => { s.lang = e.target.value; setLang(s.lang); this.refreshLang(); g.saveSettings(); });
     q('s-sound').addEventListener('change', (e) => g.setSound(e.target.checked));
     q('s-auto').addEventListener('change', (e) => { s.autoQuality = e.target.checked; g.saveSettings(); });
     q('s-inv').addEventListener('change', (e) => { s.invertY = e.target.checked; g.saveSettings(); });
     q('s-fps').addEventListener('change', (e) => { s.showFps = e.target.checked; g.saveSettings(); });
-    q('s-scans').addEventListener('change', (e) => { s.scans = e.target.checked; g.saveSettings(); });
+    q('s-scans').addEventListener('change', (e) => { s.scans = e.target.checked; s.scansChosen = true; g.saveSettings(); });
     // wave 11: map markers, gamepad, key bindings
     q('s-renemy').addEventListener('change', (e) => { s.radarEnemies = e.target.value; g.saveSettings(); });
     bind('s-psens', 'o-psens', 'padSens', (v) => v.toFixed(2));
+    // wave 16: touch play
+    bind('s-tsens', 'o-tsens', 'touchSens', (v) => v.toFixed(2));
+    q('s-touch').addEventListener('change', (e) => { s.touchMode = e.target.value; g.saveSettings(); g.applyTouchMode(); });
     q('s-pinv').addEventListener('change', (e) => { s.padInvertY = e.target.checked; g.saveSettings(); });
     q('s-playout').addEventListener('change', (e) => { s.padLayout = e.target.value; g.saveSettings(); this.refreshBindings(); });
     q('btn-keys').onclick = () => { if (g.keys) g.keys.open(); };
@@ -226,9 +261,11 @@ export class HUD {
     q('btn-psound').textContent = t('soundOn') + (s.sound !== false ? '  ✓' : '  ✗');
     q('s-inv').checked = s.invertY;
     q('s-fps').checked = s.showFps;
-    q('s-scans').checked = s.scans !== false;
+    q('s-scans').checked = this.game.scansWanted ? this.game.scansWanted() : s.scans !== false;   // a touch device starts without them
     q('row-scans').style.display = this.game.scansFound ? '' : 'none';   // a build without scans has nothing to switch
     q('s-renemy').value = s.radarEnemies === 'all' ? 'all' : 'fired';
+    q('s-tsens').value = s.touchSens; q('o-tsens').textContent = (+s.touchSens || 1).toFixed(2);
+    q('s-touch').value = s.touchMode || 'auto';
     q('s-psens').value = s.padSens; q('o-psens').textContent = (+s.padSens || 1).toFixed(2);
     q('s-pinv').checked = !!s.padInvertY;
     q('s-playout').value = s.padLayout || 'auto';
@@ -238,6 +275,7 @@ export class HUD {
     this.root.querySelectorAll('[data-t]').forEach((n) => { n.textContent = t(n.dataset.t); });
     document.documentElement.lang = getLang();
     document.title = t('title');
+    this.root.querySelectorAll('[data-tb]').forEach((n) => n.setAttribute('aria-label', t('tb_' + n.dataset.tb)));
     this.cache = {};
     this.syncSettings();
     this.refreshBindings();
@@ -279,7 +317,8 @@ export class HUD {
     // with the device in use
     const prompt = (a) => (g.lastDevice === 'pad' && pad ? padHint(a, pad) : first(a));
     this.reloadKey = prompt('reload');
-    this.prompts = { grenade: prompt('grenade'), inventory: prompt('inventory') };
+    // on touch no prompt names a key (the grenade tip of wave 1 is skipped: its button is on the screen)
+    this.prompts = g.touchOn ? { grenade: '', inventory: '' } : { grenade: prompt('grenade'), inventory: prompt('inventory') };
     delete this.cache['h-awarn'];
     delete this.cache.gren;
     if (g.keys) g.keys.refresh();
@@ -485,7 +524,7 @@ export class HUD {
     const rl = this.q('h-reload');
     rl.classList.toggle('on', w.reloading);
     if (w.reloading) this.q('h-rfill').style.width = (w.progress * 100).toFixed(0) + '%';
-    const warn = w.reloading ? '' : w.mag === 0 ? (w.reserve === 0 ? t('noAmmo') : t('reload') + ' [' + (this.reloadKey || 'R') + ']') : w.mag <= w.magSize * 0.3 ? t('lowAmmo') : '';
+    const warn = w.reloading ? '' : w.mag === 0 ? (w.reserve === 0 ? t('noAmmo') : t('reload') + (g.touchOn ? '' : ' [' + (this.reloadKey || 'R') + ']')) : w.mag <= w.magSize * 0.3 ? t('lowAmmo') : '';
     this.set('h-awarn', warn);
 
     // crosshair gap follows spread; hidden while aiming

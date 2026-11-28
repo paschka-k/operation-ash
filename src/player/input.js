@@ -171,6 +171,7 @@ export class Input {
     this.virtual.clear();
     this.vEdge.clear();
     this.padX = this.padY = 0;
+    this.touchX = this.touchY = 0;
   }
 
   // raw codes: kept for global keys (F3, Esc) and for the key binding screen
@@ -213,13 +214,16 @@ export class Input {
   /** The analog move vector of a stick: x right, y forward, each -1..1. Merged in moveAxes(). */
   setPadMove(x, y) { this.padX = x; this.padY = y; }
 
+  /** Wave 16: the floating stick of the touch layer, a channel of its own so that a gamepad and a finger do not erase each other. */
+  setTouchMove(x, y) { this.touchX = x; this.touchY = y; }
+
   /**
    * Movement in the local frame: x right, y forward. Keys give -1, 0 or 1, a stick anything in
    * between, so the speed follows the deflection. The length never exceeds 1.
    */
   moveAxes() {
-    let x = (this.action('right') ? 1 : 0) - (this.action('left') ? 1 : 0) + (this.padX || 0);
-    let y = (this.action('forward') ? 1 : 0) - (this.action('back') ? 1 : 0) + (this.padY || 0);
+    let x = (this.action('right') ? 1 : 0) - (this.action('left') ? 1 : 0) + (this.padX || 0) + (this.touchX || 0);
+    let y = (this.action('forward') ? 1 : 0) - (this.action('back') ? 1 : 0) + (this.padY || 0) + (this.touchY || 0);
     x = Math.max(-1, Math.min(1, x));
     y = Math.max(-1, Math.min(1, y));
     const m = Math.hypot(x, y);

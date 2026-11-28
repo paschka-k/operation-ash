@@ -722,3 +722,34 @@ export function waveRoster(n, endless = false) {
 }
 
 
+
+// ------------------------------------------------------------- wave 16: touch (core/touch.js)
+/**
+ * Touch play. Lengths are CSS pixels at the reference window of 844 x 390 (a phone on its side); core/touch.js
+ * scales them with the window (scale between scaleMin and scaleMax) and never lets a button fall under
+ * minTarget. Shares (of the radius, of the window) have no unit.
+ */
+export const TOUCH = {
+  minTarget: 44,                          // smallest side of anything a finger has to hit
+  hitSlop: 6,                             // a round button also answers this far outside its edge
+  scaleMin: 0.9, scaleMax: 1.3,           // the layout scale: min(width / 844, height / 390), clamped to this
+  // the floating stick: it appears where the finger lands in the lower left of the window
+  stickRadius: 58,                        // reach of the knob
+  stickDeadzone: 0.14, stickOuter: 0.92, stickCurve: 1.15,   // shares of the radius; the response curve exponent
+  sprintOn: 0.9, sprintOff: 0.76,         // pushed to the rim (share of the radius) the player sprints, until below sprintOff
+  sprintForward: 0.5, sprintKeep: 0.25,   // and only while the push is forward this much (start) / this much (keep)
+  moveZone: { w: 0.36, top: 0.3 },        // where a stick may start: left of w of the width, below top of the height
+  // the look finger: radians per pixel at settings.touchSens = 1
+  lookRadPerPx: 0.0042, lookPitchMul: 0.85,
+  lookSlop: 3,                            // a finger that has not moved this far from where it landed does not turn the view
+  lookMaxStep: 0.4,                       // the most it may turn in one frame (rad); the rest waits a frame
+  lookBacklog: 900,                       // pixels of waiting movement kept at most (a stalled frame must not spin the view later)
+  // buttons: diameter at scale 1 (the radar and the ammunition block are rectangles, see touchLayout)
+  button: { fire: 88, aim: 62, jump: 60, crouch: 54, reload: 50, grenade: 50, prev: 46, next: 46, pause: 44 },
+  gap: 8, margin: 12,                     // between buttons, from the edge of the safe area
+  radar: { share: 0.3, min: 96, max: 150 },   // the radar's side on touch: this share of the window height
+  chip: 46, chipCols: 5,                  // the weapon slot chips: side, and how many to a row
+  stripSecs: 5,                           // the slot strip closes by itself after this long without a tap
+  quality: 'low',                         // the quality a touch device starts on, until the player picks one
+  pixelCap: 1.5,                          // largest device pixel ratio the picture is drawn at on touch (2 elsewhere)
+};

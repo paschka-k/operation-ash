@@ -61,6 +61,11 @@ export const DEFAULT_SETTINGS = {
   padLayout: 'auto',     // gamepad button prompts: 'auto' (from the pad's name), 'xbox', 'playstation', 'nintendo'
   // ---- wave 12 settings (economy)
   // ---- wave 13 settings (weapons)
+  // ---- wave 16 settings (touch play, core/touch.js)
+  touchMode: 'auto',     // 'auto' (a phone or a tablet), 'on', 'off'; the page address (?touch, ?notouch) beats it
+  touchSens: 1.0,        // look speed of the finger, a multiplier of TOUCH.lookRadPerPx
+  qualityChosen: false,  // the player picked the quality himself: a touch device then stops starting on the light one
+  scansChosen: false,    // the same for the photoscans (a touch device leaves them out until the player switches them on)
 };
 
 const KEY = 'ruined-block-fps.settings.v1';
@@ -334,6 +339,25 @@ const STR = {
     newsTitle: 'Что нового',
     newsKnown: 'Известные недочёты',
     newsEarlier: 'Прошлые версии',
+
+    // ---- wave 16: touch play (phones and tablets): the setting, the screen to turn, the scheme of the touches
+    touchMode: 'Сенсорное управление',
+    tm_auto: 'Авто', tm_on: 'Вкл', tm_off: 'Выкл',
+    touchSens: 'Чувствительность на сенсоре',
+    invertYTouch: 'Инвертировать взгляд по вертикали',
+    showFpsTouch: 'Показывать FPS',
+    rotateTitle: 'Поверни телефон',
+    rotateSub: 'Игра идёт в ландшафтной ориентации: держи телефон горизонтально',
+    hintStartTouch: 'Нажми «В бой». Левым пальцем идёшь, правым смотришь, кнопки справа. Пауза — значок вверху.',
+    tc_move: 'Слева внизу — джойстик (ходьба). Вытолкни до края — бег.',
+    tc_look: 'Остальной экран — взгляд: веди пальцем.',
+    tc_fire: 'Большая кнопка справа — огонь, пока держишь. Огонь и взгляд — двумя пальцами сразу.',
+    tc_aim: 'Прицел и присед — переключатели: коснулся — вкл, ещё раз — выкл.',
+    tc_jump: 'Прыжок, перезарядка, граната — свои кнопки.',
+    tc_weapons: 'Стрелки у боезапаса — другое оружие; коснись боезапаса — слоты 1–0.',
+    tc_map: 'Радар — большая карта (коснись). Значок вверху справа — пауза.',
+    tb_fire: 'Огонь', tb_aim: 'Прицел', tb_jump: 'Прыжок', tb_crouch: 'Присед', tb_reload: 'Перезарядка', tb_grenade: 'Граната',
+    tb_prev: 'Прошлое оружие', tb_next: 'Следующее оружие', tb_pause: 'Пауза', tb_weapons: 'Выбор оружия',
   },
   en: {
     title: 'OPERATION ASH',
@@ -587,6 +611,25 @@ const STR = {
     newsTitle: "What's new",
     newsKnown: 'Known issues',
     newsEarlier: 'Earlier versions',
+
+    // ---- wave 16: touch play (phones and tablets): the setting, the screen to turn, the scheme of the touches
+    touchMode: 'Touch controls',
+    tm_auto: 'Auto', tm_on: 'On', tm_off: 'Off',
+    touchSens: 'Touch look sensitivity',
+    invertYTouch: 'Invert look vertically',
+    showFpsTouch: 'Show FPS',
+    rotateTitle: 'Turn your phone',
+    rotateSub: 'The game is played in landscape: hold the phone sideways',
+    hintStartTouch: 'Tap Deploy. Walk with your left thumb, look with the right, buttons on the right. The pause icon is at the top.',
+    tc_move: 'Lower left: a stick (walk). Push it to the rim to sprint.',
+    tc_look: 'The rest of the screen is the look: drag a finger.',
+    tc_fire: 'The big button on the right fires while held. Fire and look work with two fingers at once.',
+    tc_aim: 'Aim and crouch are switches: tap to turn on, tap again to turn off.',
+    tc_jump: 'Jump, reload and grenade have buttons of their own.',
+    tc_weapons: 'The arrows by the ammunition change the weapon; tap the ammunition for slots 1-0.',
+    tc_map: 'Tap the radar for the big map. The icon at the top right pauses.',
+    tb_fire: 'Fire', tb_aim: 'Aim', tb_jump: 'Jump', tb_crouch: 'Crouch', tb_reload: 'Reload', tb_grenade: 'Grenade',
+    tb_prev: 'Previous weapon', tb_next: 'Next weapon', tb_pause: 'Pause', tb_weapons: 'Choose weapon',
   },
 };
 

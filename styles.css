@@ -467,3 +467,129 @@ body.pad-active canvas#game { cursor: none; }
   .stats { margin: 2px 0 6px; }
   .mainkeys { padding: 8px 12px 10px; }
 }
+
+
+/* ---- wave 16: touch play (a phone or a tablet on its side; core/touch.js, player/touch.js)
+   body.touch is set by main.js. The numbers the HUD follows (--t-*) are written into <body> by player/touch.js from
+   core/touch.js touchLayout(), so that the HUD parts and the buttons agree: --t-k the scale, --t-w and --t-h the window,
+   --t-<part>-x/-y/-w/-h the rectangle of radar, health, ammo, score, wave and feed, --t-banner-l/-r/-w the free width
+   for the wave banner. */
+html, body { overscroll-behavior: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+canvas#game { touch-action: none; }
+body:not(.touch) .only-touch { display: none !important; }
+body.touch .only-kbm { display: none !important; }
+body.touch:not(.pad-active) .pad-set { display: none !important; }
+body.touch { touch-action: none; -webkit-user-select: none; user-select: none; }
+/* the panels scroll with a finger, up and down only */
+body.touch .panel, body.touch .shop-body, body.touch .news-body { touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+/* menus and screens: every target is at least 44 px, a hover does not stay behind after a tap */
+body.touch .btn { min-height: 44px; box-sizing: border-box; }
+body.touch .btn:hover:not(.pad-focus):not(.primary) { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.18); box-shadow: none; }
+body.touch .btn.primary:hover:not(.pad-focus) { background: var(--accent); }
+body.touch .btn:active { background: rgba(232, 137, 43, 0.34); border-color: var(--accent); }
+body.touch .btn.primary:active { background: var(--accent-2); }
+body.touch .row { min-height: 44px; }
+body.touch .row input[type=checkbox] { width: 28px; height: 28px; }
+body.touch .row input[type=range] { height: 44px; }
+body.touch .row select { min-height: 44px; font-size: 16px; }
+body.touch .kb-slot { min-height: 44px; }
+body.touch .shop .btn { min-height: 44px; }
+body.touch .touch-scheme { display: flex; flex-direction: column; gap: 4px; }
+.ts-line { font-size: 14px; line-height: 1.3; letter-spacing: 0.02em; padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+body.touch .hint.only-touch { font-size: 14px; line-height: 1.4; }
+
+/* the screen that asks for the phone to be turned (the portrait position) */
+.rotate-screen { display: none; position: absolute; inset: 0; z-index: 50; flex-direction: column; align-items: center; justify-content: center; gap: 16px; box-sizing: border-box; padding: 24px; text-align: center; background: #0a0b0c; pointer-events: auto; touch-action: none; }
+@media (orientation: portrait) { body.touch .rotate-screen { display: flex; } }
+.rotate-phone { width: 62px; height: 104px; box-sizing: border-box; border: 4px solid var(--accent); border-radius: 12px; position: relative; animation: rotphone 2.6s ease-in-out infinite; }
+.rotate-phone::after { content: ''; position: absolute; left: 50%; bottom: 7px; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: var(--accent); }
+@keyframes rotphone { 0%, 18% { transform: rotate(0); } 58%, 100% { transform: rotate(-90deg); } }
+.rotate-t { font-size: 28px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+.rotate-s { max-width: 300px; font-size: 15px; line-height: 1.4; color: var(--muted); letter-spacing: 0.03em; }
+
+/* the layer: it covers the playing field, the buttons and the stick are drawn on it, the fingers are read in JS */
+.touch-layer { display: none; position: absolute; inset: 0; z-index: 5; pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; }
+body.touch .touch-layer { display: block; }
+.t-btn { position: absolute; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.5); background: rgba(10, 12, 14, 0.34); color: rgba(255, 255, 255, 0.9); pointer-events: none; text-shadow: none; transition: background 0.08s, border-color 0.08s, transform 0.08s; }
+.t-btn svg { width: 54%; height: 54%; display: block; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7)); }
+.t-btn.on { background: rgba(232, 137, 43, 0.6); border-color: var(--accent-2); color: #fff; transform: scale(0.93); }
+.t-fire { border-color: rgba(255, 130, 96, 0.85); background: rgba(190, 48, 28, 0.34); }
+.t-fire.on { background: rgba(229, 65, 47, 0.7); border-color: #ffb08a; }
+.t-pause { background: rgba(10, 12, 14, 0.3); border-color: rgba(255, 255, 255, 0.4); }
+.t-prev, .t-next { border-radius: 14px; background: rgba(10, 12, 14, 0.3); border-color: rgba(255, 255, 255, 0.38); }
+.t-home { position: absolute; box-sizing: border-box; border-radius: 50%; border: 2px dashed rgba(255, 255, 255, 0.22); pointer-events: none; }
+.t-home.off { display: none; }
+.t-stick { position: absolute; width: 0; height: 0; pointer-events: none; }
+.t-base { position: absolute; left: 0; top: 0; box-sizing: border-box; border-radius: 50%; transform: translate(-50%, -50%); border: 2px solid rgba(255, 255, 255, 0.45); background: rgba(10, 12, 14, 0.26); }
+.t-knob { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, 0.5); border: 2px solid rgba(255, 255, 255, 0.8); box-sizing: border-box; }
+.t-stick.sprint .t-base { border-color: var(--accent-2); box-shadow: 0 0 14px rgba(232, 137, 43, 0.55); }
+.t-stick.sprint .t-knob { background: rgba(255, 185, 94, 0.8); }
+/* the slot strip: chips of the weapons that are owned, over the ammunition block */
+.t-slots { position: absolute; inset: 0; z-index: 7; pointer-events: none; }
+.t-chip { position: absolute; box-sizing: border-box; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-family: var(--font); color: var(--ink); background: rgba(12, 13, 15, 0.82); border: 2px solid rgba(255, 255, 255, 0.4); border-radius: 8px; pointer-events: auto; touch-action: none; }
+.t-chip b { font-size: 19px; line-height: 1; font-weight: 800; }
+.t-chip i { font-style: normal; font-size: 9px; line-height: 1; letter-spacing: 0.02em; color: var(--muted); max-width: 100%; overflow: hidden; white-space: nowrap; }
+.t-chip.cur { border-color: var(--accent-2); background: rgba(232, 137, 43, 0.4); }
+.t-chip:active { background: rgba(232, 137, 43, 0.7); }
+
+/* the HUD on touch: smaller, and in the places the layout left for it */
+body.touch .radar { left: var(--t-radar-x); top: var(--t-radar-y); width: var(--t-radar-w); height: var(--t-radar-h); }
+body.touch .wavebox { top: var(--t-wave-y); width: var(--t-wave-w); letter-spacing: 0.08em; }
+body.touch .wave-title { font-size: calc(17px * var(--t-k)); }
+body.touch .wave-sub { font-size: calc(12px * var(--t-k)); margin-top: 1px; letter-spacing: 0.06em; }
+body.touch .wave-break { font-size: calc(11px * var(--t-k)); margin-top: 2px; min-height: 12px; }
+body.touch .scorebox { top: var(--t-score-y); right: calc(var(--t-w) - var(--t-score-x) - var(--t-score-w)); width: var(--t-score-w); }
+body.touch .score-label { font-size: calc(10px * var(--t-k)); }
+body.touch .score-val { font-size: calc(26px * var(--t-k)); }
+body.touch .money { font-size: calc(15px * var(--t-k)); margin-top: 2px; }
+body.touch .fps { font-size: calc(10px * var(--t-k)); margin-top: 2px; }
+body.touch .killfeed { top: var(--t-feed-y); right: calc(var(--t-w) - var(--t-feed-x) - var(--t-feed-w)); width: var(--t-feed-w); gap: 2px; }
+body.touch .feed-line { font-size: calc(12px * var(--t-k)); padding: 2px 8px; gap: 8px; max-width: 100%; box-sizing: border-box; }
+body.touch .feed-streak { font-size: calc(10px * var(--t-k)); }
+body.touch .status { display: block; position: absolute; inset: 0; padding: 0; }
+body.touch .health { position: absolute; left: var(--t-health-x); top: var(--t-health-y); width: var(--t-health-w); height: var(--t-health-h); display: flex; flex-direction: column; justify-content: flex-end; }
+body.touch .stamina, body.touch .armor { width: calc(var(--t-health-w) - 46px * var(--t-k)); margin-bottom: 4px; }
+body.touch .health-label { font-size: calc(10px * var(--t-k)); letter-spacing: 0.18em; }
+body.touch .health-row { gap: 8px; margin-top: 2px; }
+body.touch .health-bar { width: calc(var(--t-health-w) - 46px * var(--t-k)); height: 8px; }
+body.touch .health-num { font-size: calc(26px * var(--t-k)); min-width: calc(38px * var(--t-k)); }
+body.touch .ammo { position: absolute; left: calc(var(--t-ammo-x) + var(--t-ammo-w) / 2); top: var(--t-ammo-y); width: var(--t-ammo-w); height: var(--t-ammo-h); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; justify-content: flex-end; text-align: center; }
+body.touch .ammo-name { font-size: calc(10px * var(--t-k)); letter-spacing: 0.12em; white-space: nowrap; }
+body.touch .ammo-row { margin-top: 0; white-space: nowrap; }
+body.touch .ammo-mag { font-size: calc(38px * var(--t-k)); }
+body.touch .ammo-res { font-size: calc(16px * var(--t-k)); margin-left: 4px; }
+body.touch .reload { width: 100%; margin-top: 2px; }
+body.touch .reload-txt { font-size: calc(10px * var(--t-k)); margin-top: 2px; }
+body.touch .ammo-warn { font-size: calc(10px * var(--t-k)); min-height: 0; margin-top: 1px; letter-spacing: 0.1em; white-space: nowrap; }
+body.touch .ammo-warn:empty { display: none; }
+body.touch .grenades { justify-content: center; font-size: calc(15px * var(--t-k)); margin-top: 2px; gap: 5px; }
+body.touch .gren-key { display: none; }
+body.touch .banner { left: var(--t-banner-l); right: var(--t-banner-r); top: 27%; }
+body.touch .banner-t { font-size: clamp(18px, calc(var(--t-banner-w) / 14), 40px); letter-spacing: 0.2em; text-indent: 0.2em; }
+body.touch .banner-s { font-size: clamp(11px, calc(var(--t-banner-w) / 34), 15px); max-width: 100%; }
+body.touch .bossbar { top: calc(var(--t-wave-y) + var(--t-wave-h) + 4px); width: clamp(160px, calc(var(--t-banner-w) - 16px), 420px); }
+body.touch .bb-name { font-size: calc(12px * var(--t-k)); margin-bottom: 2px; }
+body.touch .bb-track { height: 8px; }
+body.touch .toast { bottom: 34%; font-size: calc(15px * var(--t-k)); }
+body.touch .enemybar { width: 120px; }
+/* the overlays that open over the field answer a finger: the big map closes with a tap, the inventory rows pick a weapon */
+body.touch .bigmap { left: var(--t-map-x); top: 50%; width: var(--t-map-w); padding: 6px 10px 6px; pointer-events: auto; z-index: 6; }
+body.touch .bigmap-head { font-size: 12px; letter-spacing: 0.1em; gap: 8px; margin-bottom: 4px; flex-wrap: nowrap; }
+body.touch .bigmap-head span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.touch .bigmap-hint { font-size: 0; }
+body.touch .bigmap-hint::after { content: '\00d7'; font-size: 24px; line-height: 12px; color: var(--ink); }
+body.touch .bigmap-legend { font-size: 10px; margin-top: 4px; gap: 2px 12px; }
+body.touch .hud.map-open .wavebox, body.touch .hud.map-open .bossbar { visibility: hidden; }
+body.touch .inventory { top: 12px; left: var(--t-margin); width: min(300px, calc(var(--t-w) * 0.4)); max-height: calc(var(--t-h) - 24px); overflow-y: auto; padding: 8px 12px; pointer-events: auto; z-index: 6; touch-action: pan-y; }
+body.touch .inv-w { min-height: 28px; align-items: center; }
+body.touch .inv-head small { display: none; }
+body.touch .hud.inv-open .radar { visibility: hidden; }
+
+/* very short windows: the shop and the key screens keep their own rules (wave 16: screens); only the HUD tightens */
+@media (max-height: 340px) {
+  body.touch .ammo-mag { font-size: calc(32px * var(--t-k)); }
+}
+
+/* the graphics card hints name the launcher, Windows and keys: not for a phone */
+body.touch .gpu-hint, body.touch .gpu-note, body.touch .gpu-row, body.touch .row:has(#s-gpu) { display: none !important; }
