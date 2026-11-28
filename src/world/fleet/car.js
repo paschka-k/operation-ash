@@ -553,7 +553,8 @@ export class Car {
 
   // ------------------------------------------------------------------ finish
   /**
-   * The model: {geometry, glass, proxy, triangles, wheelTris, mirrorTris, parts}. geometry is the body, then the
+   * The model: {geometry, glass, proxy, triangles, wheelTris, mirrorTris, parts, fit}. fit is the farthest _fit had to press a
+   * vertex of the body or the glass back, metres (0: the builders laid everything inside the plan). geometry is the body, then the
    * door mirrors (mirrorTris of its triangles), then the wheels (wheelTris): the order the ground plan test and the
    * wheels' golden numbers rely on.
    */
@@ -567,26 +568,31 @@ export class Car {
     const nBody = out.pos.length;
     out.merge(this.mir, lean);
     out.merge(this.w);
-    this._fit(out.pos, 0, nBody);
-    this._fit(this.g.pos, 0, this.g.pos.length);
+    const fit = Math.max(this._fit(out.pos, 0, nBody), this._fit(this.g.pos, 0, this.g.pos.length));
     const { geometry, glass } = this.splitGlass(out);
     geometry.computeBoundingBox();
     const proxy = this._proxyGeometry(sag);
     // the wheels are the tail of the geometry: wheelTris of its triangles
-    return { geometry, glass, proxy, triangles: out.triangles + this.g.triangles, wheelTris: this.w.triangles, mirrorTris: this.mir.triangles, parts: this.parts.slice() };
+    return { geometry, glass, proxy, triangles: out.triangles + this.g.triangles, wheelTris: this.w.triangles, mirrorTris: this.mir.triangles, parts: this.parts.slice(), fit };
   }
 
   /**
    * The body stays inside the ground plan of its catalogue row (core/fleet.js footprintOf, which the colliders of the
    * places are cut from) to FIT metres: whatever sticks out further, a lean, a dent or a part laid a little too far,
-   * is pressed back to the edge of the plan. The mirrors and the wheels are not touched.
+   * is pressed back to the edge of the plan. The mirrors and the wheels are not touched. Returns the farthest it moved
+   * a vertex, metres: the pressing is a safety net, and a builder that leans on it hides a crooked shape
+   * (tests/tools/fleet-body.test.mjs holds it to a centimetre on a whole model and two on a burnt one).
    */
   _fit(pos, from, to) {
     const f = footprintOf(this.v.id), hx = f.length / 2 + FIT, hz = f.width / 2 + FIT;
-    for (let i = from; i < to; i += 3) {
-      if (pos[i] > hx) pos[i] = hx; else if (pos[i] < -hx) pos[i] = -hx;
-      if (pos[i + 2] > hz) pos[i + 2] = hz; else if (pos[i + 2] < -hz) pos[i + 2] = -hz;
-    }
+    let worst = 0;
+    const press = (i, lim) => {
+      const was = pos[i];
+      if (was > lim) pos[i] = lim; else if (was < -lim) pos[i] = -lim;
+      worst = Math.max(worst, Math.abs(was - pos[i]));
+    };
+    for (let i = from; i < to; i += 3) { press(i, hx); press(i + 2, hz); }
+    return worst;
   }
 
   /**

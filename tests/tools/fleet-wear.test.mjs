@@ -4,15 +4,18 @@
 // buildVehicle); the tests call it that way in Node, without a world.
 import * as THREE from 'three';
 import { test, assert } from '../harness.mjs';
-import { FLEET, vehicleOf } from '../../src/core/fleet.js';
+import fs from 'node:fs';
+import { FLEET, vehicleOf, BLOOM_THRESHOLD } from '../../src/core/fleet.js';
+import { ATMOSPHERES } from '../../src/core/atmosphere.js';
+import { GameRenderer } from '../../src/render/pipeline.js';
 import { vehicleGeometry, buildVehicle } from '../../src/world/fleet.js';
 import { wearInstance, breakGlass, DENT_MAX } from '../../src/world/fleet/wear.js';
 import { Car } from '../../src/world/fleet/car.js';
 import { BODIES } from '../../src/world/fleet/bodies/index.js';
 import { LAMPS, lampLuma, C, burnt, bodyPaint } from '../../src/world/fleet/surfaces.js';
+import { standIn, paintOf } from '../../tools/fleet-stats.mjs';
 
 const BURNT = { state: 'burnt', paint: 'char' };
-const paintOf = (id, state, paint) => (state === 'burnt' ? 'char' : (paint ?? vehicleOf(id).look.paints[0]));
 const modelOf = (id, state = 'parked', paint, tarp = 0) => vehicleGeometry(id, { state, paint: paintOf(id, state, paint), tarp });
 /** A worn clone of a model: {m: the cached model, g: the clone after wearInstance, n: the vertices that are not wheels}. */
 function worn(id, state, seed, paint, tarp = 0) {
@@ -55,7 +58,7 @@ test('wear: it adds no vertex, leaves the cached model and the wheels as they we
     for (const state of ['parked', 'burnt']) {
       const m = modelOf(v.id, state), before = snapshot(m.geometry), count = m.geometry.attributes.position.count;
       const g = m.geometry.clone();
-      wearInstance(g, 7.77, { id: v.id, state, paint: v.look.paints[0], wheelTris: m.wheelTris, arches: m.arches });
+      wearInstance(g, 7.77, { id: v.id, state, paint: paintOf(v.id, state), wheelTris: m.wheelTris, arches: m.arches });
       const k = v.id + ' ' + state;
       assert.equal(g.attributes.position.count, count, k + ': the same number of vertices');
       assert.equal(g.index, null, k + ': still no indices');
@@ -270,10 +273,25 @@ test('lamps (wreck): melted, glossy and dark, and giving no light at all', () =>
 });
 
 // ------------------------------------------------------------------------------------------------ light
+test('bloom: the threshold is one pair of numbers (core/fleet BLOOM_THRESHOLD) that the grade of the renderer sets, and the render layer has no copy of it', () => {
+  assert.deepEqual(BLOOM_THRESHOLD, { day: 3.0, night: 1.2 }, 'the numbers the lamps were tuned against: 3.0 under the sun, 1.2 on a night atmosphere');
+  // GameRenderer._applyGrade on a stand-in of the renderer: what it puts into the bloom pass for each atmosphere
+  const thresholdOf = (atm) => {
+    const self = { atm, grade: { uniforms: { saturation: { value: 0 }, contrast: { value: 0 }, vignette: { value: 0 }, tint: { value: new THREE.Vector3() } } }, bloom: { threshold: -1 }, rays: null };
+    GameRenderer.prototype._applyGrade.call(self);
+    return self.bloom.threshold;
+  };
+  assert.equal(thresholdOf(ATMOSPHERES.night), BLOOM_THRESHOLD.night, 'a night atmosphere');
+  for (const id of Object.keys(ATMOSPHERES)) if (id !== 'night') assert.equal(thresholdOf(ATMOSPHERES[id]), BLOOM_THRESHOLD.day, id + ' is a day atmosphere');
+  assert.equal(LAMPS.bloom, undefined, 'the lamp block does not keep a copy');
+  // the render layer does not reach into world/fleet for it, and does not spell the numbers itself
+  const pipeline = fs.readFileSync(new URL('../../src/render/pipeline.js', import.meta.url), 'utf8');
+  assert.ok(!/world\/fleet/.test(pipeline), 'render does not import the fleet');
+  assert.ok(!/\? 1\.2 : 3\.0|UnrealBloomPass\([^;]*, 3\.0\)/.test(pipeline), 'no threshold of its own in pipeline.js');
+});
+
 test('lamps: the head lamps, tail lamps and indicators pass the bloom of a night atmosphere and not the one of the day', () => {
-  const NIGHT = LAMPS.bloom.night, DAY = LAMPS.bloom.day;
-  assert.equal(NIGHT, 1.2, 'pipeline._applyGrade: the bloom threshold of a night atmosphere');
-  assert.equal(DAY, 3.0, 'and of the day');
+  const NIGHT = BLOOM_THRESHOLD.night, DAY = BLOOM_THRESHOLD.day;
   for (const k of ['head', 'tail', 'amber']) {
     const luma = lampLuma(LAMPS[k]);
     assert.ok(luma > NIGHT * 1.25, `${k}: ${luma.toFixed(2)} clears the night threshold ${NIGHT} with a margin`);
@@ -298,17 +316,12 @@ test('lamps: every whole model glows at the back and in front, and every glowing
     }
     assert.ok(back > 10, `${v.id}: tail lamps: ${back}`);
     assert.ok(front > 10, `${v.id}: head lamps: ${front}`);
-    assert.ok(lo > LAMPS.bloom.night * 1.25, `${v.id}: the dimmest lamp vertex ${lo.toFixed(2)} clears the night threshold`);
-    assert.ok(hi < LAMPS.bloom.day, `${v.id}: the brightest ${hi.toFixed(2)} is under the day threshold`);
+    assert.ok(lo > BLOOM_THRESHOLD.night * 1.25, `${v.id}: the dimmest lamp vertex ${lo.toFixed(2)} clears the night threshold`);
+    assert.ok(hi < BLOOM_THRESHOLD.day, `${v.id}: the brightest ${hi.toFixed(2)} is under the day threshold`);
   }
 });
 
 // ------------------------------------------------------------------------------------------------ in the world
-/** What buildVehicle touches of a World: the batches, the shadow proxies, the materials. */
-function standIn() {
-  const batches = new Map();
-  return { gr: null, m: {}, kindOf: new Map(), batches, casterProxies: [], aoProxies: [], _addGeo(mat, geo) { if (!batches.has(mat)) batches.set(mat, []); batches.get(mat).push(geo); } };
-}
 const placed = (id, o) => { const w = standIn(); buildVehicle(w, id, o); return w.batches.get(w.m.fleetBody)[0]; };
 
 test('buildVehicle: a vehicle is worn by the seed of its place (o.seed, else x * 7.13 + z * 3.71), the cached model is not', () => {

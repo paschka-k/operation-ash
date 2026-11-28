@@ -9,17 +9,17 @@ import { PAINTS } from '../../core/fleet.js';
  * The light of the lamps, in one block. The emission of a vertex is its linear colour times `glow` (fleetMaterial adds
  * vColor * surf.z to the lit colour), so a lamp's brightness is the luminance of its colour times its glow, in HDR.
  * Bloom (medium and high; there is none on low) takes a pixel whose luminance passes the threshold of the grade of the
- * atmosphere (render/pipeline.js _applyGrade: 3.0 by day, 1.2 on a night atmosphere), luminance by three.js weights
- * 0.2127, 0.7152, 0.0722 of the linear colour (WebGLProgram luminance()). So a lamp must sit between the two:
- * above 1.2 with a margin, so that it glows at night, and below 3.0, so that it does not by day. On low there is no
- * bloom: the lamp is just a bright emissive colour, far above what a lit surface gives, and reads as switched on.
- * The numbers: head 0.896 x 2.4 = 2.15, tail 0.221 x 7.2 = 1.59, amber 0.383 x 5.2 = 1.99 (tests/tools/fleet-wear.test.mjs
- * recomputes them). A red this bright goes salmon in the ACES tone mapping (1.6 of red is already 255, 80, 40): on low a
- * tail lamp is a hot pink-orange lamp, on medium and high a red glow round a hot core; no lower number would pass 1.2.
- * A burnt car's lamps have no glow (burnt() in this file).
+ * atmosphere (BLOOM_THRESHOLD of core/fleet.js, which render/pipeline.js _applyGrade sets: 3.0 by day, 1.2 on a night
+ * atmosphere), luminance by three.js weights 0.2127, 0.7152, 0.0722 of the linear colour (WebGLProgram luminance()).
+ * So a lamp must sit between the two: above 1.2 with a margin, so that it glows at night, and below 3.0, so that it does
+ * not by day. The numbers: head 0.896 x 2.4 = 2.15, tail 0.221 x 7.2 = 1.59, amber 0.383 x 5.2 = 1.99
+ * (tests/tools/fleet-wear.test.mjs recomputes them). A red this bright goes salmon in the ACES tone mapping (1.6 of red is
+ * already 255, 80, 40), and without a bloom to carry it a lamp that bright reads as switched on in daylight, so the
+ * material scales the glow and the colour of a lamp by `uLamp` (materials.js): 1 at night where the bloom pass runs,
+ * LAMP_DAY = 0.14 by day and on low, which has no bloom. There a lamp is only coloured, the tail lamp still red, and the
+ * glow of a head lamp is 0.14 x 2.15 = 0.30 in the HDR buffer. A burnt car's lamps have no glow (burnt() in this file).
  */
 export const LAMPS = {
-  bloom: { day: 3.0, night: 1.2 },
   head: { color: 0xf6f3ea, metal: 0.1, rough: 0.12, glow: 2.4 },
   tail: { color: 0xff1a10, metal: 0.1, rough: 0.2, glow: 7.2 },
   tailDim: { color: 0x5a0605, metal: 0.2, rough: 0.15, glow: 0.8 },     // a lamp that is off

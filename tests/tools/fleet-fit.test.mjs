@@ -27,6 +27,7 @@ const FIXTURE = fileURLToPath(new URL('../core/fixtures/street-colliders.json', 
 
 /** The ground plan of a model standing at (x, z) with its nose turned by yaw (a multiple of PI/2). */
 function bodyAt(id, x, z, yaw) {
+  // an independent oracle for the quarters the cars stand at: |sin yaw| < 0.5 and the nearest quarter (noseAlongX) agree there
   const f = footprintOf(id), alongX = Math.abs(Math.sin(yaw)) < 0.5;
   const hx = (alongX ? f.length : f.width) / 2, hz = (alongX ? f.width : f.length) / 2;
   return { x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz };
@@ -257,4 +258,32 @@ test('fit: tests/core/fixtures/street-colliders.json is the block\'s own collide
   const missing = now.filter((c) => !had.has(key(c))), stale = file.filter((c) => !has.has(key(c)));
   assert.deepEqual({ missing: missing.slice(0, 3), stale: stale.slice(0, 3), n: [file.length, now.length] }, { missing: [], stale: [], n: [now.length, now.length] },
     'the snapshot of the block\'s colliders is out of date: RECORD_STREET=1 npm run test:tools writes it again');
+});
+
+test('fit: World.car and coveredCar at a yaw between two quarters draw the model and box it the way the nearest quarter says', () => {
+  // The cars of the block stand at quarters only, but the layouts' pieces are turned to the nearest quarter and colliderOf
+  // is too: one rule for the box and the drawn model (|sin yaw| < 0.5 used to draw model3 across at 0.6 rad, 34 degrees)
+  const { world } = block();
+  const fires = world.fireSpots.length, items = world.items && world.items.length, added = [];
+  const addGeo = world._addGeo;
+  try {
+    for (const [yaw, along] of [[0.6, true], [-0.6, true], [Math.PI - 0.6, true], [0.9, false], [-0.9, false]]) {
+      for (const make of ['car', 'coveredCar']) {
+        const drawn = [];
+        world._addGeo = function (mat, geo) { drawn.push(geo); return addGeo.call(this, mat, geo); };
+        const box = world[make](60, 60, yaw, world.m.metalGray, { id: 'model3', state: 'parked', paint: 'white' });
+        added.push(box);
+        assert.equal(box.maxX - box.minX > box.maxZ - box.minZ, along, `${make} ${yaw}: the box lies ${along ? 'along x' : 'along z'}`);
+        const bb = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+        for (const g of drawn) { g.computeBoundingBox(); bb.x0 = Math.min(bb.x0, g.boundingBox.min.x); bb.x1 = Math.max(bb.x1, g.boundingBox.max.x); bb.z0 = Math.min(bb.z0, g.boundingBox.min.z); bb.z1 = Math.max(bb.z1, g.boundingBox.max.z); }
+        assert.ok(drawn.length > 0, 'the model is drawn');
+        assert.equal(bb.x1 - bb.x0 > bb.z1 - bb.z0, along, `${make} ${yaw}: the model lies the way its box does`);
+      }
+    }
+  } finally {
+    delete world._addGeo;
+    for (const box of added) world.removeCollider(box);
+    world.fireSpots.length = fires; if (world.items) world.items.length = items;
+  }
+  assert.throws(() => world.car(60, 60, NaN, world.m.metalGray, { id: 'model3' }), /yaw/);
 });

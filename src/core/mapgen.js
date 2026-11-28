@@ -37,7 +37,7 @@ import { makeRng, clamp } from './math.js';
 import { makeBox, boxFromMinMax } from './collision.js';
 import { NavGrid } from './nav.js';
 import { buildRoute, levelRoutes, ROUTE_KEEP_CLEAR } from './routes.js';
-import { FLEET, pickVehicle, fitsPlace, placeOf, colliderOf, footprintOf, COLLIDER_H } from './fleet.js';
+import { FLEET, pickVehicle, fitsPlace, placeOf, colliderOf, footprintOf, COLLIDER_H, quarterOf, noseAlongX } from './fleet.js';
 
 const HALF = 45;
 /** Everything but the perimeter stays this far inside the arena. */
@@ -105,9 +105,6 @@ export function surfaceOf(kind = '') {
   return 'concrete';
 }
 
-/** Quarter turns of a yaw, 0..3. */
-const quarterOf = (yaw) => (((Math.round((yaw || 0) / QUARTER)) % 4) + 4) % 4;
-
 /**
  * A box in the frame of a piece: centre (lx, lz) and bottom ly in local metres, sizes along the local axes.
  * The piece turns it by its yaw (local x -> (cos, -sin), local z -> (sin, cos)) and moves it into place.
@@ -115,7 +112,7 @@ const quarterOf = (yaw) => (((Math.round((yaw || 0) / QUARTER)) % 4) + 4) % 4;
 function lbox(p, lx, ly, lz, w, h, d, props = {}) {
   const q = quarterOf(p.yaw), c = [1, 0, -1, 0][q], s = [0, 1, 0, -1][q];
   const x = p.x + lx * c + lz * s, z = p.z - lx * s + lz * c;
-  const ww = q % 2 ? d : w, dd = q % 2 ? w : d;
+  const along = noseAlongX(p.yaw), ww = along ? w : d, dd = along ? d : w;
   return makeBox(x, (p.y || 0) + ly + h / 2, z, ww, h, dd, props);
 }
 const solidOf = (p, kind) => [lbox(p, 0, 0, 0, p.w, p.h, p.d, { kind })];
@@ -455,7 +452,7 @@ export function mapSchema(id) {
   }
   const L = generateLayout(id);
   const big = L.pieces.filter((p) => p.type === 'hangar' || p.type === 'frame').map((p) => {
-    const q = quarterOf(p.yaw) % 2, w = q ? p.d : p.w, d = q ? p.w : p.d;
+    const along = noseAlongX(p.yaw), w = along ? p.w : p.d, d = along ? p.d : p.w;
     return { x0: p.x - w / 2, z0: p.z - d / 2, x1: p.x + w / 2, z1: p.z + d / 2 };
   });
   return {
@@ -477,7 +474,7 @@ const rectAt = (x, z, hw, hd = hw) => ({ x0: x - hw, x1: x + hw, z0: z - hd, z1:
 const outside = (r) => r.x0 < -LIM || r.x1 > LIM || r.z0 < -LIM || r.z1 > LIM;
 /** Footprint of a piece on the ground (turned by its yaw). */
 function pieceRect(p) {
-  const q = quarterOf(p.yaw) % 2, w = q ? p.d : p.w, d = q ? p.w : p.d;
+  const along = noseAlongX(p.yaw), w = along ? p.w : p.d, d = along ? p.d : p.w;
   return rectAt(p.x, p.z, w / 2, d / 2);
 }
 /** A point in the frame of a piece, in the world. */

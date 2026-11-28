@@ -2,7 +2,7 @@
 // free, bots appear far enough and can walk to him, riders have loops with room, buildings have doors,
 // there is a height to climb on foot, and the supplies stand neither in walls nor on the loops.
 import { test, assert, near } from '../harness.mjs';
-import { generateLayout, layoutColliders, PIECE_TYPES, PIECE_SHAPES, mapSchema } from '../../src/core/mapgen.js';
+import { generateLayout, layoutColliders, PIECE_TYPES, PIECE_SHAPES, mapSchema, pieceSeed } from '../../src/core/mapgen.js';
 import { MAP_IDS } from '../../src/core/maps.js';
 import { NavGrid } from '../../src/core/nav.js';
 import { buildRoute, routeClearance, onRoute, ROUTE_KEEP_CLEAR, ROUTES } from '../../src/core/routes.js';
@@ -410,6 +410,66 @@ test('mapgen: every car and bus of the nine maps names its model, and the collid
   assert.equal(count, 33, 'cars and buses on the nine maps');
 });
 
+/** The source files of src/ and tools/ (as 'src/core/mapgen.js') whose text matches re: where a rule or a formula is written. */
+function sourcesWith(re) {
+  const found = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const at = new URL(e.name + (e.isDirectory() ? '/' : ''), dir);
+      if (e.isDirectory()) walk(at);
+      else if (/\.(m?js)$/.test(e.name) && re.test(fs.readFileSync(at, 'utf8'))) found.push(at.pathname.replace(/^.*\/(src|tools)\//, '$1/'));
+    }
+  };
+  walk(new URL('../../src/', import.meta.url)); walk(new URL('../../tools/', import.meta.url));
+  return found;
+}
+
+// Pin of the old formula: the seed of a piece as wave 15 wrote it. The layout, the world layer's tarpaulin, flip and paint
+// of a vehicle and the cost tool all take it from pieceSeed; this copy stays here to catch a change of the numbers.
+const OLD_PIECE_SEED = (p, i) => Math.round(p.x * 10) * 31 + Math.round(p.z * 10) * 17 + i;
+
+test('mapgen: pieceSeed is the formula of the old layouts, and it is written once: the world layer and the tools take it from here', () => {
+  for (const [x, z, i] of [[0, 0, 0], [3.4, -9, 5], [-12.25, 7.75, 31], [31.5, 15.5, 0], [-0.04, 0.06, 2]]) {
+    assert.equal(pieceSeed({ x, z }, i), OLD_PIECE_SEED({ x, z }, i), `${x}, ${z}, ${i}`);
+  }
+  // a second copy of the formula in src/ or tools/ drifts when one of them is retuned: the places that need the seed of a
+  // spot import pieceSeed (level.js: spotSeed = pieceSeed({x, z}, 0); tools/fleet-stats.mjs: pieceSeed(p, i))
+  assert.deepEqual(sourcesWith(/\*\s*10\)\s*\*\s*31\b/), ['src/core/mapgen.js']);
+});
+
+test('mapgen: the turn of a yaw to its nearest quarter is written once (quarterOf of core/fleet.js): the layout and the world layer import it', () => {
+  // mapgen.js and world/mapbuild.js each had a copy of (round(yaw / quarter) mod 4); one that is changed alone makes a box lie
+  // one way and its drawing another at a yaw between two quarters
+  assert.deepEqual(sourcesWith(/\)\s*%\s*4\)\s*\+\s*4\)\s*%\s*4/), ['src/core/fleet.js']);
+});
+
+test('mapgen: the places of spawns, pickups, crates and barrels are as many as before the boxes of the models, and the bonfires too but one: the port has 3, it had 2', () => {
+  // recorded from the code of commit 447faef (wave 16) by laying the nine maps; the release notes of 1.7.0 say the same
+  const FIRES = { port: 3, factory: 1, oldtown: 1, railyard: 1, airfield: 2, winter: 1, night: 4, desert: 1, construction: 1 };
+  assert.deepEqual(Object.keys(FIRES), NEW);
+  for (const id of NEW) {
+    const { L } = world(id);
+    assert.deepEqual([L.spawns.length, L.pickups.length, L.crates.length, L.barrels.length, L.fires.length], [24, 10, 30, 16, FIRES[id]], id);
+  }
+});
+
+test('mapgen: the box of a car or bus piece follows the nearest quarter of its yaw, with a model or without, and a yaw that is no number is refused', () => {
+  // 0.6 and -0.6 rad are 34 degrees: the nearest quarter is 0, so the nose is along x. |sin yaw| < 0.5 used to put the
+  // model's box across at that yaw while the old box and the footprint of the piece (lbox, pieceRect) lay along.
+  for (const yaw of [0.6, -0.6, Math.PI - 0.6, QUARTER + 0.6, -QUARTER - 0.6]) {
+    const q = Math.round(yaw / QUARTER);
+    const turned = { type: 'car', x: 3, z: -2, y: 0, w: 4.3, h: 1.45, d: 1.8 };
+    const [bare] = PIECE_SHAPES.car({ ...turned, yaw }), [boxed] = PIECE_SHAPES.car({ ...turned, yaw, model: 'model3' });
+    const c = colliderOf('model3', q * QUARTER);
+    near(boxed.maxX - boxed.minX, c.sx, 1e-9, 'sx at ' + yaw); near(boxed.maxZ - boxed.minZ, c.sz, 1e-9, 'sz at ' + yaw);
+    assert.equal(boxed.maxX - boxed.minX > boxed.maxZ - boxed.minZ, bare.maxX - bare.minX > bare.maxZ - bare.minZ, 'model and old box lie the same way at ' + yaw);
+    assert.equal(boxed.maxX - boxed.minX > boxed.maxZ - boxed.minZ, q % 2 === 0, 'along x for an even quarter: ' + yaw);
+  }
+  for (const make of [() => PIECE_SHAPES.car({ type: 'car', x: 0, z: 0, y: 0, yaw: NaN, w: 4.3, h: 1.45, d: 1.8, model: 'model3' }),
+    () => PIECE_SHAPES.car({ type: 'car', x: 0, z: 0, y: 0, yaw: NaN, w: 4.3, h: 1.45, d: 1.8 }),
+    () => PIECE_SHAPES.water({ type: 'water', x: 0, z: 0, y: 0, yaw: Infinity, w: 40, h: 0.1, d: 10, wall: 1 })]) assert.throws(make, /yaw/);
+});
+
 // A vehicle stands as the model its seed picks among those that fit its place (pickVehicle at the place round the
 // old 4.3 x 1.8 box, or 11 x 2.5 for a bus), as the world layer chose it before the layout did. One of the 33 had to
 // give way: the cyberroadster of the factory's piece 30 would stand 0.26 m out of its place on each side, across a
@@ -422,7 +482,7 @@ test('mapgen: every vehicle stands as the model its seed picks, but the one that
     const { L } = world(id);
     for (const { p, i } of VEHICLES(L)) {
       const place = p.type === 'bus' ? placeOf(11, 2.5) : placeOf(4.3, 1.8);
-      const seed = Math.round(p.x * 10) * 31 + Math.round(p.z * 10) * 17 + i;
+      const seed = OLD_PIECE_SEED(p, i);
       const picked = pickVehicle(p.type === 'bus' ? 'bus' : ['car', 'sport'], place.w, place.d, seed);
       if (p.model !== picked) gave.push([`${id}:${i}`, { picked, stands: p.model }]);
     }

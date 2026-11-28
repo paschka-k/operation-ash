@@ -15,10 +15,10 @@ import { getScanParts } from '../render/models.js';
 import { lightOnly, writeNothing } from './pool.js';
 import { MAP_HALF } from '../config.js';
 import { routesFor, onRoute, ROUTE_KEEP_CLEAR } from '../core/routes.js';
-import { generateLayout } from '../core/mapgen.js';
+import { generateLayout, pieceSeed } from '../core/mapgen.js';
 import { buildGenerated, placeLayout, MAP_SEEDS } from './mapbuild.js';
 import { buildVehicle } from './fleet.js';
-import { vehicleOf, pickVehicle, placeOf, colliderOf, footprintOf } from '../core/fleet.js';
+import { vehicleOf, pickVehicle, placeOf, colliderOf, footprintOf, noseAlongX, quarterOf } from '../core/fleet.js';
 
 const STOREY = 3.4;
 
@@ -56,8 +56,8 @@ function parkedBoxes(v) {
   }
 }
 
-/** The seed of a street spot of the block, from where it is (never world.rng: its calls are the block's looks). */
-const spotSeed = (cx, cz) => Math.round(cx * 10) * 31 + Math.round(cz * 10) * 17;
+/** The seed of a street spot of the block, from where it is (never world.rng: its calls are the block's looks): a layout piece's seed, number 0. */
+const spotSeed = (cx, cz) => pieceSeed({ x: cx, z: cz }, 0);
 
 function bakeBoxGeometry(w, h, d, cx, cy, cz, rx, ry, rz, texW, texH) {
   const g = new THREE.BoxGeometry(w, h, d);
@@ -758,7 +758,7 @@ export class World {
    * world.rng) and a car in metalChar is a burnt one.
    */
   car(cx, cz, yaw = 0, paint = this.m.metalChar, look = null) {
-    const id = this._modelAt(cx, cz, look), alongX = Math.abs(Math.sin(yaw)) < 0.5;
+    const id = this._modelAt(cx, cz, look), alongX = noseAlongX(yaw);
     const k = colliderOf(id, yaw);
     // collider covers body and cabin
     const c = makeBox(cx, k.h / 2, cz, k.sx, k.h, k.sz, { kind: 'metal' });
@@ -772,7 +772,7 @@ export class World {
 
   /** A car left under a tarpaulin: the collider of its model, a model of the set with a tarpaulin over its back half (no scan). */
   coveredCar(cx, cz, yaw = 0, paint = this.m.metalChar, look = null) {
-    const id = this._modelAt(cx, cz, look), alongX = Math.abs(Math.sin(yaw)) < 0.5;
+    const id = this._modelAt(cx, cz, look), alongX = noseAlongX(yaw);
     const k = colliderOf(id, yaw);
     const c = makeBox(cx, k.h / 2, cz, k.sx, k.h, k.sz, { kind: 'metal' });
     this.addCollider(c);
@@ -806,7 +806,7 @@ export class World {
     const margin = ROUTE_KEEP_CLEAR + 0.5;
     for (const p of PARKING) {
       const v = vehicleOf(p.id);
-      const q = ((Math.round(p.yaw / (Math.PI / 2)) % 4) + 4) % 4, co = [1, 0, -1, 0][q], si = [0, 1, 0, -1][q];
+      const q = quarterOf(p.yaw), co = [1, 0, -1, 0][q], si = [0, 1, 0, -1][q];
       const along = q % 2 === 0, { sx, sz } = colliderOf(p.id, p.yaw);
       if (!this.fits(p.x, p.z, sx, sz, 0.2)) continue;
       let clear = true;

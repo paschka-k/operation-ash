@@ -187,6 +187,25 @@ test('fleet: colliderOf is the box of the footprint along the world axes, the qu
   assert.equal(core.COLLIDER_H, 0.9);
 });
 
+test('fleet: along x or across is one rule, the nearest quarter of the yaw: colliderOf turns an odd yaw to it and refuses a yaw that is no number', () => {
+  const along = core.colliderOf('model3', 0), across = core.colliderOf('model3', Math.PI / 2);
+  // 0.6 rad is 34 degrees: the nearest quarter is 0, so the nose is along x (|sin 0.6| = 0.565 used to say across)
+  assert.deepEqual(core.colliderOf('model3', 0.6), along);
+  assert.deepEqual(core.colliderOf('model3', -0.6), along);
+  assert.deepEqual(core.colliderOf('model3', Math.PI - 0.6), along, 'half a turn less 34 degrees');
+  assert.deepEqual(core.colliderOf('model3', 0.8), across, '0.8 rad is 46 degrees: the nearest quarter is the first');
+  assert.deepEqual(core.colliderOf('model3', Math.PI / 2 - 0.6), across, '56 degrees');
+  assert.throws(() => core.colliderOf('model3', NaN), /yaw/);
+  assert.throws(() => core.colliderOf('model3', Infinity), /yaw/);
+  assert.throws(() => core.colliderOf('model3', 'x'), /yaw/);
+  // the predicate itself, which World.car and the layouts' boxes use as well
+  const cases = [[0, true], [Math.PI / 2, false], [Math.PI, true], [-Math.PI / 2, false], [3 * Math.PI / 2, false], [0.6, true], [-0.6, true], [0.8, false], [-0.8, false], [2.3, false], [2.4, true]];
+  for (const [yaw, want] of cases) assert.equal(core.noseAlongX(yaw), want, 'noseAlongX(' + yaw + ')');
+  assert.equal(core.noseAlongX(), true, 'a piece without a yaw stands as yaw 0');
+  assert.deepEqual([0, Math.PI / 2, Math.PI, -Math.PI / 2, 5 * Math.PI / 2, 0.6, 0.8].map((y) => core.quarterOf(y)), [0, 1, 2, 3, 1, 0, 1]);
+  assert.throws(() => core.noseAlongX(NaN), /yaw/);
+});
+
 test('fleet: FLEET_BUDGET holds the triangles the fleet cost before wave 17, per model and per map', () => {
   const B = core.FLEET_BUDGET;
   // the whole, the burnt out and the proxy shape of each model, as measured on commit 1034fec (notes.md, section 6)

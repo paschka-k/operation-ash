@@ -7,17 +7,15 @@
 import fs from 'node:fs';
 import * as THREE from 'three';
 import { test, assert } from '../harness.mjs';
-import { FLEET } from '../../src/core/fleet.js';
+import { FLEET, FLEET_BUDGET, footprintOf } from '../../src/core/fleet.js';
 import { vehicleGeometry, buildVehicle, fleetMaterials } from '../../src/world/fleet.js';
-import { goldenNumbers } from '../../tools/fleet-stats.mjs';
+import { goldenNumbers, standIn, paintOf, variantOf } from '../../tools/fleet-stats.mjs';
 
 const read = (name) => JSON.parse(fs.readFileSync(new URL('./golden/' + name, import.meta.url), 'utf8')).variants;
 const WHEELS = read('wheels.json'), BODY = read('body.json');
-const EPS = 1e-4 + 1e-9;   // the golden boxes are rounded to 0.1 mm
-// A wrecked body takes dents of up to 4 cm (wear.js: wearInstance moves its vertices on the clone that is placed; the
-// cached model keeps its shape, but the golden boxes of a burnt variant allow for them), the vertex counts stay exact.
-const DENT_EPS = 0.05;
-const epsOf = (key) => (key.endsWith('|burnt') ? DENT_EPS : EPS);
+// The golden boxes are rounded to 0.1 mm, and every variant, a wreck too, is held to that: the dents of a wreck go onto the
+// clone that buildVehicle places (wear.js wearInstance), the cached model that is counted here keeps its shape.
+const EPS = 1e-4 + 1e-9;
 
 // The vertices of the wheels of each variant before wave 17, task 02 (all wheels of the model, three per triangle): the
 // wheels cost 59 % of the triangles of a whole car, and this task has to make them at least 35 % cheaper.
@@ -67,6 +65,27 @@ test('golden: the golden files hold the 26 variants, wheels and body apart', () 
   for (const k of keys) assert.ok(Number.isInteger(WHEELS[k].verts) && Number.isInteger(BODY[k].verts) && Number.isInteger(BODY[k].proxyVerts), k + ': vertex counts');
 });
 
+test('golden: what the files record is held by numbers no file records: the ground plan of the catalogue and the base budget', () => {
+  // a golden file is written by the code it checks (npm run fleet -- --golden), so on its own it would bless whatever the
+  // code did the day it was rewritten. footprintOf (the catalogue) and FLEET_BUDGET (the numbers of commit 1034fec) are
+  // typed in by hand: the recorded boxes stay inside the plan, the recorded counts under the budget.
+  for (const v of FLEET) {
+    const f = footprintOf(v.id);
+    for (const state of ['parked', 'burnt']) {
+      const k = v.id + '|' + state, slack = state === 'burnt' ? 0.02 : 0.01, B = FLEET_BUDGET.model[v.id];
+      // lengthwise: the body, its hull and the wheels (the mirrors stand at the doors; the box of the body has them sideways)
+      for (const [what, box] of [['body', BODY[k].bbox], ['hull', BODY[k].proxyBbox], ['wheels', WHEELS[k].bbox]]) {
+        assert.ok(box[0] >= -f.length / 2 - slack && box[3] <= f.length / 2 + slack, `${k} ${what}: x ${box[0]} .. ${box[3]} against ${f.length}`);
+      }
+      // sideways: the wheels (tyres that stand out of the body count in the plan; the hull of the shadows is not held to it, the
+      // bus's is 9 cm wider than its plan)
+      assert.ok(WHEELS[k].bbox[2] >= -f.width / 2 - slack && WHEELS[k].bbox[5] <= f.width / 2 + slack, `${k} wheels: z ${WHEELS[k].bbox[2]} .. ${WHEELS[k].bbox[5]} against ${f.width}`);
+      assert.ok((BODY[k].verts + WHEELS[k].verts) / 3 <= B[state], `${k}: ${(BODY[k].verts + WHEELS[k].verts) / 3} triangles against the budget ${B[state]}`);
+      assert.ok(BODY[k].proxyVerts / 3 <= B.proxy, `${k}: hull ${BODY[k].proxyVerts / 3} triangles against ${B.proxy}`);
+    }
+  }
+});
+
 test('golden: the wheels of every variant keep their vertices and their bounding box', () => {
   for (const k of keys) {
     assert.equal(NOW.wheels[k].verts, WHEELS[k].verts, k + ': vertices of the wheels');
@@ -106,27 +125,27 @@ test('wheels: every wheel is a tyre with a sidewall rib, a tread and its rim fac
 test('golden: the rest of the body of every variant keeps its vertices and its bounding box', () => {
   for (const k of keys) {
     assert.equal(NOW.body[k].verts, BODY[k].verts, k + ': vertices of the body');
-    sameBox(NOW.body[k].bbox, BODY[k].bbox, k + ' body', epsOf(k));
+    sameBox(NOW.body[k].bbox, BODY[k].bbox, k + ' body');
   }
 });
 
 test('golden: the proxy (shadows and occlusion) of every variant keeps its vertices and its bounding box', () => {
   for (const k of keys) {
     assert.equal(NOW.body[k].proxyVerts, BODY[k].proxyVerts, k + ': vertices of the proxy');
-    sameBox(NOW.body[k].proxyBbox, BODY[k].proxyBbox, k + ' proxy', epsOf(k));
+    sameBox(NOW.body[k].proxyBbox, BODY[k].proxyBbox, k + ' proxy');
   }
 });
 
 test('golden: the geometry reports its wheels, and its bounding box is the wheels and the body together', () => {
   for (const v of FLEET) {
     for (const state of ['parked', 'burnt']) {
-      const out = vehicleGeometry(v.id, { state, paint: state === 'burnt' ? 'char' : v.look.paints[0], tarp: 0 });
+      const out = variantOf(v.id, state);
       const k = v.id + '|' + state, b = out.geometry.boundingBox;
       assert.ok(Number.isInteger(out.wheelTris) && out.wheelTris > 0, k + ': vehicleGeometry reports the triangles of its wheels (wheelTris)');
       assert.equal(out.wheelTris * 3, WHEELS[k].verts, k + ': wheelTris is what the golden file counts');
       assert.equal(out.geometry.attributes.position.count, WHEELS[k].verts + BODY[k].verts, k + ': wheels and body make the geometry');
       const union = WHEELS[k].bbox.map((x, i) => (i < 3 ? Math.min(x, BODY[k].bbox[i]) : Math.max(x, BODY[k].bbox[i])));
-      sameBox([b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z], union, k + ' whole', epsOf(k));
+      sameBox([b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z], union, k + ' whole');
     }
   }
 });
@@ -134,7 +153,7 @@ test('golden: the geometry reports its wheels, and its bounding box is the wheel
 test('pipeline: vehicleGeometry gives {geometry, glass, proxy}, the glass of the same vertex format or null', () => {
   for (const v of FLEET) {
     for (const state of ['parked', 'burnt']) {
-      const out = vehicleGeometry(v.id, { state, paint: state === 'burnt' ? 'char' : v.look.paints[0], tarp: 0 }), k = v.id + '|' + state;
+      const out = variantOf(v.id, state), k = v.id + '|' + state;
       assert.ok('glass' in out, k + ': the glass slot is there');
       assert.ok(out.geometry.isBufferGeometry && out.proxy.isBufferGeometry);
       if (out.glass !== null) {
@@ -163,15 +182,6 @@ test('facade: world/fleet.js exports the four functions it always had, and no mo
   assert.deepEqual(Object.keys(facade).sort(), ['buildVehicle', 'fleetMaterial', 'fleetMaterials', 'vehicleGeometry']);
 });
 
-/** What buildVehicle touches of a World: the batches, the shadow proxies, the materials; gr records the materials it prepares. */
-function standIn() {
-  const prepared = [], batches = new Map();
-  return {
-    prepared, batches, gr: { prepareMaterial: (m) => prepared.push(m) }, m: {}, kindOf: new Map(), casterProxies: [], aoProxies: [],
-    _addGeo(mat, geo) { if (!batches.has(mat)) batches.set(mat, []); batches.get(mat).push(geo); },
-  };
-}
-
 test('glass: fleetMaterials makes the transparent glass of the fleet, prepared, kept in world.m, with the body material', () => {
   const w = standIn(), mats = fleetMaterials(w);
   assert.ok(mats.body && mats.glass);
@@ -195,7 +205,7 @@ test('glass: the world gets a batch of glass for a vehicle exactly when its mode
   for (const [id, state, paint] of cases) {
     const w = standIn();
     buildVehicle(w, id, { x: 3, z: 4, yaw: Math.PI / 2, paint, state });
-    const mats = fleetMaterials(w), model = vehicleGeometry(id, { state, paint: state === 'burnt' ? 'char' : paint, tarp: 0 });
+    const mats = fleetMaterials(w), model = vehicleGeometry(id, { state, paint: paintOf(id, state, paint), tarp: 0 });
     assert.equal(w.batches.has(mats.glass), model.glass !== null, `${id} ${state}: a glass batch if and only if the model has glass`);
     if (model.glass) assert.equal(w.batches.get(mats.glass)[0].attributes.position.count, model.glass.attributes.position.count, id + ': the whole of its glass is batched');
     assert.equal(w.batches.get(mats.body).length, 1, id + ' ' + state + ': the body is batched');

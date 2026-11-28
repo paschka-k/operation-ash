@@ -18,6 +18,7 @@ import { makeDetailNormal, makeMacroNoise } from './materials.js';
 import { QUALITY } from '../config.js';
 import { gpuInfo } from '../core/gpu.js';
 import { ATMOSPHERES, atmosphereFor, sunDirection } from '../core/atmosphere.js';
+import { BLOOM_THRESHOLD } from '../core/fleet.js';
 
 // The roof map of the weather (buildShelter): cells per side.
 const SHELTER_SIZE = 512;
@@ -477,8 +478,9 @@ export class GameRenderer {
       if (atm === ATMOSPHERES.block) this.rays.uniforms.color.value.set(1.0, 0.8, 0.56);
       else hexRgb(atm.sun.color, this.rays.uniforms.color.value);
     }
-    // At night nothing but lamps, neon, fire and muzzle flashes is bright: they may glow.
-    if (this.bloom) this.bloom.threshold = atm.night ? 1.2 : 3.0;
+    // At night nothing but lamps, neon, fire and muzzle flashes is bright: they may glow. The numbers are core/fleet.js's
+    // (the lamps of the cars are tuned against them).
+    if (this.bloom) this.bloom.threshold = atm.night ? BLOOM_THRESHOLD.night : BLOOM_THRESHOLD.day;
   }
 
   _setLampLightCount(n) {
@@ -626,9 +628,9 @@ export class GameRenderer {
 
     this.bloom = null;
     if (q.bloom) {
-      // Threshold 3: only the sun's own glow (the sky is clamped at 6) and stacked fire or muzzle
+      // The day threshold (3): only the sun's own glow (the sky is clamped at 6) and stacked fire or muzzle
       // light bloom. At 1.6 the whole hazy horizon bloomed and a low sun whited out a third of the frame.
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(this.width * pr * 0.5, this.height * pr * 0.5), 0.22, 0.45, 3.0);
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(this.width * pr * 0.5, this.height * pr * 0.5), 0.22, 0.45, BLOOM_THRESHOLD.day);
       composer.addPass(this.bloom);
     }
 

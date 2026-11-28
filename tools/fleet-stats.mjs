@@ -10,30 +10,37 @@
 //
 // The maps are counted the way the game builds them: the layouts of src/core/mapgen.js with the rules of
 // world/mapbuild.js fleetPiece (a copy: the model of a piece is p.model when the layout names one, else pickVehicle by the
-// piece's seed), and the block of world/level.js (its eight street cars, its bus and its six parking places, whose list is
-// copied below). Every vehicle goes through the real buildVehicle into a stand-in world, and the chunks are counted as
+// piece's seed, pieceSeed of src/core/mapgen.js), and the block of world/level.js (its eight street cars and its bus, listed
+// below, and its six parking places, PARKING of level.js itself). Every vehicle goes through the real buildVehicle into a stand-in world, and the chunks are counted as
 // World._flush makes them: one batch per material and per 30 m chunk by the middle of the bounding box. What this cannot
 // see is whatever the game adds on top (the browser measure is in .autopilot/2026-11-28-wave-17-cars--wip/baseline.md).
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { FLEET, FLEET_BUDGET, vehicleOf, placeOf, pickVehicle, pickPaint } from '../src/core/fleet.js';
+import { FLEET, FLEET_BUDGET, vehicleOf, placeOf, pickVehicle, pickPaint, quarterOf } from '../src/core/fleet.js';
 import { MAP_IDS } from '../src/core/maps.js';
-import { generateLayout } from '../src/core/mapgen.js';
+import { generateLayout, pieceSeed } from '../src/core/mapgen.js';
 import { vehicleGeometry, buildVehicle } from '../src/world/fleet.js';
+import { PARKING } from '../src/world/level.js';
 
 const CHUNK = 30;                                  // World._flush
 const QUARTER = Math.PI / 2;
-const quarterOf = (yaw) => (((Math.round((yaw || 0) / QUARTER)) % 4) + 4) % 4;
 const PIECE_PAINT = { metalGray: 'silver', metalRed: 'red', metalYellow: 'white' };   // mapbuild.js
 const tris = (g) => (g ? g.attributes.position.count / 3 : 0);
 const bytesOf = (g) => (g ? g.attributes.position.count * Object.values(g.attributes).reduce((s, a) => s + a.itemSize * a.array.BYTES_PER_ELEMENT, 0) : 0);
 
 // ------------------------------------------------------------------------------------------------ models
+/**
+ * The paint a variant of a model is built in when nothing else names one: the first the model comes in, char for a wreck
+ * (a paint that is given wins on a whole car). The one place that says it: the tests import it.
+ */
+export const paintOf = (id, state = 'parked', paint = undefined) => (state === 'burnt' ? 'char' : (paint ?? vehicleOf(id).look.paints[0]));
+/** A model in the dress the budget and the golden numbers count it in: its default paint, no tarpaulin (cached by vehicleGeometry). */
+export const variantOf = (id, state = 'parked') => vehicleGeometry(id, { state, paint: paintOf(id, state), tarp: 0 });
+
 /** Every model, whole and burnt out (first paint, no tarpaulin): triangles of the body and wheels with the glass, proxy, wheels. */
 export function measureModels() {
   return FLEET.map((v) => {
-    const parked = vehicleGeometry(v.id, { state: 'parked', paint: v.look.paints[0], tarp: 0 });
-    const burnt = vehicleGeometry(v.id, { state: 'burnt', tarp: 0 });
+    const parked = variantOf(v.id), burnt = variantOf(v.id, 'burnt');
     return {
       id: v.id, parked: tris(parked.geometry) + tris(parked.glass), burnt: tris(burnt.geometry) + tris(burnt.glass),
       proxy: Math.max(tris(parked.proxy), tris(burnt.proxy)), wheels: parked.wheelTris, glass: tris(parked.glass),
@@ -44,7 +51,7 @@ export function measureModels() {
 
 // ------------------------------------------------------------------------------------------------ maps
 // The block's street cars: level.js World.car / coveredCar in World.build (yaw as _parked turns them: along z is a quarter,
-// flip a half turn), the bus of details.js, and PARKING of level.js. A parking place is built when it is free: all six are.
+// flip a half turn), the bus of details.js, and PARKING of level.js (as it is, not a copy). A parking place is built when it is free: all six are.
 const covered = (x, z) => 1 + (Math.round(Math.abs(x * 3 + z * 7)) % 4);
 const BLOCK = [
   { id: 'model3', state: 'burnt', x: -9, z: 3.4, yaw: 0 },
@@ -56,12 +63,7 @@ const BLOCK = [
   { id: 'model3', state: 'burnt', x: 20, z: 4.2, yaw: Math.PI },
   { id: 'roadster26', paint: 'white', x: 3.4, z: -30, yaw: QUARTER + Math.PI },
   { id: 'cyberbus', paint: 'matte', x: 2.5, z: -38.5, yaw: -QUARTER },
-  { id: 'semi', paint: 'white', x: 31.5, z: 15.5, yaw: Math.PI },
-  { id: 'cyberroadster', x: 14.8, z: 9.6, yaw: 0 },
-  { id: 'modelS', paint: 'black', x: -27.5, z: 7.7, yaw: Math.PI },
-  { id: 'modelX', paint: 'silver', x: -38.6, z: 8.0, yaw: 0 },
-  { id: 'badger', paint: 'matte', x: -8.6, z: 16.8, yaw: -QUARTER },
-  { id: 'cybertruck', paint: 'steel', x: 7.6, z: -28.2, yaw: QUARTER },
+  ...PARKING,
 ];
 
 /** The vehicles of a generated map as mapbuild.fleetPiece builds them. */
@@ -71,7 +73,7 @@ function piecesOf(mapId) {
     if (p.type !== 'car' && p.type !== 'bus') return;
     const slot = p.type === 'bus' ? 'bus' : ['car', 'sport'];
     const place = placeOf(p.w, p.d);
-    const seed = Math.round(p.x * 10) * 31 + Math.round(p.z * 10) * 17 + i;
+    const seed = pieceSeed(p, i);
     const id = p.model ?? pickVehicle(slot, place.w, place.d, seed);
     if (!id) return;                                // the game draws the collider's box there
     const fire = (L.fires || []).some((f) => Math.abs(f.x - p.x) < 0.3 && Math.abs(f.z - p.z) < 0.3);
@@ -86,10 +88,16 @@ function piecesOf(mapId) {
   return list;
 }
 
-/** A stand-in for World with what buildVehicle touches: the batches, the shadow proxies, the materials. */
-function standIn() {
-  const batches = new Map();
-  return { gr: null, m: {}, kindOf: new Map(), batches, casterProxies: [], aoProxies: [], _addGeo(mat, geo) { if (!batches.has(mat)) batches.set(mat, []); batches.get(mat).push(geo); } };
+/**
+ * A stand-in for World with what buildVehicle touches: the batches (by material), the shadow proxies, the materials;
+ * gr records the materials it prepares. The one stand-in of the tool and of the tests that build a vehicle in Node.
+ */
+export function standIn() {
+  const prepared = [], batches = new Map();
+  return {
+    prepared, batches, gr: { prepareMaterial: (m) => prepared.push(m) }, m: {}, kindOf: new Map(), casterProxies: [], aoProxies: [],
+    _addGeo(mat, geo) { if (!batches.has(mat)) batches.set(mat, []); batches.get(mat).push(geo); },
+  };
 }
 
 /** The chunks of 30 m a batch is merged into by World._flush: the geometries of each, keyed by the middle of the bounding box. */
@@ -166,7 +174,7 @@ export function goldenNumbers() {
   const wheels = {}, body = {};
   for (const v of FLEET) {
     for (const state of ['parked', 'burnt']) {
-      const out = vehicleGeometry(v.id, { state, paint: state === 'burnt' ? 'char' : v.look.paints[0], tarp: 0 });
+      const out = variantOf(v.id, state);
       const pos = out.geometry.attributes.position, wv = out.wheelTris * 3, key = v.id + '|' + state;
       wheels[key] = { verts: wv, bbox: boxOf(pos.array, (pos.count - wv) * 3, pos.count * 3) };
       body[key] = {

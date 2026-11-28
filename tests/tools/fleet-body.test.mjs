@@ -8,12 +8,13 @@ import { test, assert } from '../harness.mjs';
 import { FLEET, CABIN, vehicleOf, footprintOf } from '../../src/core/fleet.js';
 import { vehicleGeometry, buildVehicle, fleetMaterials } from '../../src/world/fleet.js';
 import { C } from '../../src/world/fleet/surfaces.js';
+import { standIn, paintOf, variantOf } from '../../tools/fleet-stats.mjs';
 import { fleetGlass, fleetMaterial } from '../../src/world/fleet/materials.js';
 
 const OPEN = ['roadster08', 'cyberroadster'];
 const CLOSED = FLEET.map((v) => v.id).filter((id) => !OPEN.includes(id));
-const whole = (id, o = {}) => { const v = vehicleOf(id); return vehicleGeometry(id, { state: 'parked', paint: v.look.paints[0], tarp: 0, ...o }); };
-const burnt = (id) => vehicleGeometry(id, { state: 'burnt', tarp: 0 });
+const whole = (id, o = {}) => vehicleGeometry(id, { state: 'parked', paint: paintOf(id), tarp: 0, ...o });
+const burnt = (id) => variantOf(id, 'burnt');
 
 // ------------------------------------------------------------------------------------------------ geometry reading
 /** The triangles of a geometry as flat arrays [ax, ay, az, bx, by, bz, cx, cy, cz], from vertex `from` to `to`. */
@@ -120,15 +121,6 @@ test('glass: a burnt-out model has empty windows and no glass geometry (the shel
   }
 });
 
-/** A world stand-in, what buildVehicle touches. */
-function standIn() {
-  const prepared = [], batches = new Map();
-  return {
-    prepared, batches, gr: { prepareMaterial: (m) => prepared.push(m) }, m: {}, kindOf: new Map(), casterProxies: [], aoProxies: [],
-    _addGeo(mat, geo) { if (!batches.has(mat)) batches.set(mat, []); batches.get(mat).push(geo); },
-  };
-}
-
 test('glass: buildVehicle puts the glass of a closed model into world.m.fleetGlass and its body into fleetBody; a wreck puts no glass', () => {
   const w = standIn();
   buildVehicle(w, 'model3', { x: 3, z: 4, yaw: Math.PI / 2, paint: 'white' });
@@ -137,9 +129,15 @@ test('glass: buildVehicle puts the glass of a closed model into world.m.fleetGla
   assert.equal(w.batches.get(mats.body).length, 2);
   assert.equal(w.batches.get(mats.glass).length, 2, 'both closed models give a glass batch entry');
   assert.equal(w.casterProxies.length, 2, 'the shadow proxy is still one per vehicle');
-  const g = w.batches.get(mats.glass)[0];
-  g.computeBoundingBox();
-  assert.ok(Math.abs(g.boundingBox.min.x + g.boundingBox.max.x) / 2 - 3 < 1.2 && Math.abs((g.boundingBox.min.z + g.boundingBox.max.z) / 2 - 4) < 1.2, 'the glass is placed like the body');
+  // placed like the body: the car stands at (3, 4) with its nose to -z (a quarter turn), so the body is centred there, its long
+  // side lies along z, and the panes lie inside the box of the body
+  const g = w.batches.get(mats.glass)[0], b = w.batches.get(mats.body)[0];
+  g.computeBoundingBox(); b.computeBoundingBox();
+  const G = g.boundingBox, B = b.boundingBox;
+  assert.ok(Math.abs((B.min.x + B.max.x) / 2 - 3) < 0.05 && Math.abs((B.min.z + B.max.z) / 2 - 4) < 0.05, 'the body is centred where it was put');
+  assert.ok(B.max.z - B.min.z > 4 && B.max.x - B.min.x < 3, 'its length lies along z');
+  assert.ok(G.max.z - G.min.z > G.max.x - G.min.x, 'so does the glass');
+  for (const [lo, hi] of [['x', 'x'], ['y', 'y'], ['z', 'z']]) assert.ok(G.min[lo] >= B.min[lo] - 0.02 && G.max[hi] <= B.max[hi] + 0.02, 'the glass lies inside the box of the body on ' + lo);
   const w2 = standIn();
   buildVehicle(w2, 'model3', { x: 0, z: 0, state: 'burnt' });
   assert.equal(w2.batches.has(fleetMaterials(w2).glass), false, 'a wreck has no glass batch');
@@ -381,7 +379,10 @@ test('silhouettes: the shapes are the ones asked for: a saloon with a boot lid, 
   // the boot: a flat lid behind a steep rear window (Model 3) against a roof that keeps falling to the tail (S, Y)
   assert.ok(at('model3', 0.05) < at('model3', 0.25) - 0.15, 'Model 3: a rear window that drops to a lid');
   assert.ok(at('modelX', 0.05) > at('model3', 0.05) + 0.1 && at('modelX', 0.05) > at('modelS', 0.05) + 0.1, 'Model X: a tall tail');
-  assert.ok(at('modelS', 0.3) > at('modelY', 0.3) + 0.0 || at('modelS', 0.15) < at('modelY', 0.15), 'S and Y fall to the tail differently');
+  // the liftback of the S falls lower towards the tail than the Y's fastback (the profile, a share of the height, at 5 % and 15 %
+  // of the length from the tail: the S 0.66 and 0.78, the Y 0.74 and 0.85): a margin of 0.05 and 0.04 under what they are
+  assert.ok(at('modelS', 0.05) < at('modelY', 0.05) - 0.05, 'S: a tail lower than the Y at the very end');
+  assert.ok(at('modelS', 0.15) < at('modelY', 0.15) - 0.04, 'S: a roof that has fallen further towards the tail than the Y');
   // the tallest part of each roof
   const peak = (id) => P[id].indexOf(Math.max(...P[id]));
   assert.ok(peak('modelX') <= peak('model3') + 1, 'the X holds its roof further back');
@@ -407,19 +408,43 @@ test('footprint: no model, whole or burnt, stands out of footprintOf by more tha
   }
 });
 
-test('footprint: the mirrors are the only thing of a whole model that leaves its width, and they sit on the doors above the collider', () => {
+test('footprint: the builders lay the body inside footprintOf themselves: Car._fit moved no vertex by more than a centimetre on a whole model, two on a burnt one', () => {
+  // _fit presses whatever is beyond the plan (+ 6 mm) back to its edge, so the test of the plan above cannot see how far
+  // a part was laid out of it: it reports the farthest it moved (vehicleGeometry(...).fit), and that is held here. The
+  // allowance of a wreck is the lean on its sunk rims and its bulging tyres (a task 02 shape).
+  const bad = [];
+  for (const v of FLEET) {
+    for (const [state, limit] of [['parked', 0.01], ['burnt', 0.02]]) {
+      const out = state === 'burnt' ? burnt(v.id) : whole(v.id);
+      assert.equal(typeof out.fit, 'number', v.id + ': vehicleGeometry reports how far the fit moved a vertex');
+      if (out.fit > limit + 1e-9) bad.push(`${v.id} ${state}: the fit pressed a vertex back ${(out.fit * 100).toFixed(1)} cm (at most ${limit * 100})`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+// An assumption, not a number from a datasheet: how far a door mirror may stand out of the width of its body (footprintOf, mirrors
+// not counted). The cars' stand out 2 to 20 cm as built (the widest, the Model X and the Cybertruck, 19.8 cm), the arms of the bus and
+// the tractor 34 and 24 cm; the limits are a few centimetres over those, so a mirror that slipped sideways or grew would show.
+const MIRROR_OUT = 0.25, MIRROR_OUT_BIG = 0.40;
+test('footprint: the mirrors are the only thing of a whole model that leaves its width, by at most 0.25 m (0.40 m on the bus and the tractor: assumed), at the height of the doors', () => {
   for (const v of FLEET) {
     const out = whole(v.id), f = footprintOf(v.id), m = bodyTris(out).slice(bodyTris(out, false).length);
     assert.equal(m.length, out.mirrorTris, v.id + ': the mirrors are the tail of the body');
     assert.ok(m.length > 0 && m.length < 200, v.id + ': mirrors ' + m.length);
-    for (const t of m) for (let k = 0; k < 9; k += 3) assert.ok(t[k + 1] >= 0.5, v.id + ': a mirror vertex at the height ' + t[k + 1]);
-    assert.ok(f.width > 0);
+    let out_ = 0;
+    for (const t of m) for (let k = 0; k < 9; k += 3) {
+      out_ = Math.max(out_, Math.abs(t[k + 2]) - f.width / 2);
+      assert.ok(t[k + 1] >= 0.5, v.id + ': a mirror vertex at the height ' + t[k + 1]);      // on the door, not at the sill
+    }
+    const limit = v.id === 'cyberbus' || v.id === 'semi' ? MIRROR_OUT_BIG : MIRROR_OUT;
+    assert.ok(out_ <= limit, `${v.id}: a mirror stands ${(out_ * 100).toFixed(1)} cm out of its width, over ${limit * 100}`);
   }
 });
 
 test('the tarpaulin and the snow of the maps still go over the new body: a covered model builds, keeps its glass and its parts', () => {
   for (const id of ['model3', 'cyber3', 'roadster08', 'modelY']) {
-    const a = vehicleGeometry(id, { state: 'parked', paint: vehicleOf(id).look.paints[0], tarp: 2 }), b = whole(id);
+    const a = vehicleGeometry(id, { state: 'parked', paint: paintOf(id), tarp: 2 }), b = whole(id);
     assert.ok(a.geometry.attributes.position.count > b.geometry.attributes.position.count, id + ': the cloth adds triangles');
     assert.equal((a.glass ? a.glass.attributes.position.count : 0), (b.glass ? b.glass.attributes.position.count : 0), id + ': the glass is the same');
     assert.deepEqual(a.parts, b.parts, id + ': the same parts');

@@ -1,6 +1,6 @@
 // The parked vehicles of the maps (wave 15, G05-G14): a catalogue of sizes and looks, no geometry.
-// world/fleet.js builds each model from these numbers; the maps ask pickVehicle for a model that fits
-// the place they have. Pure data and functions: no three.js, no DOM.
+// world/fleet/ (the facade world/fleet.js) builds each model from these numbers; the maps ask pickVehicle for a
+// model that fits the place they have. Pure data and functions: no three.js, no DOM.
 //
 //   FLEET                          [{id, slot, length, width, height, wheelbase, wheelR, look}]
 //   vehicleOf(id)                  the entry of a model, or null
@@ -10,8 +10,10 @@
 //   pickPaint(id, seed)            a paint name of PAINTS that the model comes in
 //   footprintOf(id)                {length, width}: the ground plan of a model, the widest it stands (wave 17)
 //   colliderOf(id, yaw)            {sx, sz, h}: its box along the world axes for a turn of a quarter, 0.9 m high
+//   quarterOf(yaw), noseAlongX(yaw)  the one rule for which way a thing lies: the nearest quarter of a yaw, and whether its nose is along x
 //   FLEET_BUDGET                   what the fleet may cost: the triangles of each model and of each map, the draw calls
 //   CABIN[id]                      the rows of seats of a closed model (null: an open car)
+//   BLOOM_THRESHOLD                {day, night}: the threshold of the renderer's bloom pass, which the lamps are tuned against
 //
 // Sizes are metres: length along the vehicle, width of the body without mirrors, height to the roof (to
 // the top of the roll bar on an open car), wheelbase from the front axle to the rear one (to the middle
@@ -103,9 +105,10 @@ export const PLACE_MARGIN = 0.3;
 export function placeOf(w, d) { return { w: w + 2 * PLACE_MARGIN, d: d + 2 * PLACE_MARGIN }; }
 
 /**
- * The places of each class that the maps have, as w x d (long side first). A car of the block's streets and a
- * car piece of a layout stand on a 4.3 x 1.8 collider; the block's new parking places, its bus and the yard of
- * the tractor are sized here (world/level.js).
+ * The places of each class that the maps have, as w x d (long side first). The street place is the one that a
+ * car of the block's streets and a car piece of a layout reserve: the old 4.3 x 1.8 box with PLACE_MARGIN on every
+ * side (a model that fits it stands there with its own box, colliderOf, up to 0.3 m longer and wider than the old
+ * one on each side); the block's new parking places, its bus and the yard of the tractor are sized here (world/level.js).
  */
 export const PLACES = {
   car: [{ name: 'street', ...placeOf(4.3, 1.8) }, { name: 'parking', w: 5.5, d: 2.5 }],
@@ -161,17 +164,44 @@ export function footprintOf(id) {
   return v ? { length: v.length, width: Math.max(v.width, v.wheelSpan ?? 0) } : null;
 }
 
+const QUARTER = Math.PI / 2;
+
+/**
+ * The turn of a yaw (radians) in quarters, 0..3: the nearest multiple of PI/2, a missing yaw is 0. This is the one
+ * rule for which way a box of the maps lies: the pieces of a layout (mapgen lbox, pieceRect, and their drawing in
+ * world/mapbuild.js), the colliders of the models (colliderOf) and the cars of the block (World.car, the parking places)
+ * all ask it, so none of them can lay a box otherwise than the
+ * rest at a yaw that is not a quarter. A yaw that is no finite number is a mistake of the caller and throws: NaN used
+ * to lay a model across.
+ */
+export function quarterOf(yaw = 0) {
+  if (yaw == null) return 0;
+  if (typeof yaw !== 'number' || !Number.isFinite(yaw)) throw new RangeError('yaw must be a finite number, got ' + String(yaw));
+  return (((Math.round(yaw / QUARTER)) % 4) + 4) % 4;
+}
+
+/** True when a thing whose nose is turned to yaw lies along x (its nose to +x or -x), false when along z (quarterOf is even). */
+export const noseAlongX = (yaw = 0) => quarterOf(yaw) % 2 === 0;
+
 /**
  * The collider of a model whose nose is turned to yaw (radians; a multiple of PI/2, as every place of the maps
  * is): the full sizes of the box along the world axes, sx along x and sz along z, and its height. A quarter turn
- * swaps the sides; a turn of half a circle changes nothing. The model is along x when |sin yaw| < 0.5, the rule
- * World.car has always used. Null for an id that is not in the set.
+ * swaps the sides; a turn of half a circle changes nothing. A yaw between two quarters is turned to the nearest
+ * one (noseAlongX), as the pieces of a layout are; one that is no finite number throws. Null for an id that is not in the set.
  */
 export function colliderOf(id, yaw = 0) {
   const f = footprintOf(id);
   if (!f) return null;
-  return Math.abs(Math.sin(yaw)) < 0.5 ? { sx: f.length, sz: f.width, h: COLLIDER_H } : { sx: f.width, sz: f.length, h: COLLIDER_H };
+  return noseAlongX(yaw) ? { sx: f.length, sz: f.width, h: COLLIDER_H } : { sx: f.width, sz: f.length, h: COLLIDER_H };
 }
+
+/**
+ * The threshold of the bloom pass of the renderer (render/pipeline.js _applyGrade), by day and on a night atmosphere:
+ * a pixel brighter than it glows. The lamps of the fleet are tuned between the two (world/fleet/surfaces.js LAMPS, their
+ * brightness in HDR: above night with a margin, under day), so the renderer and the lamp tests read the pair from here
+ * and neither layer imports the other.
+ */
+export const BLOOM_THRESHOLD = { day: 3.0, night: 1.2 };
 
 /**
  * What the parked vehicles may cost, at most (the numbers of commit 1034fec, before wave 17; tools/fleet-stats.mjs

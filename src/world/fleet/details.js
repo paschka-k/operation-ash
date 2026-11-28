@@ -63,10 +63,14 @@ function gaps(c) {
   edge(xBack, hw * 0.6);
   edge(xFront, hw * 0.55);
   c.part('hood gap');
-  // the boot lid or tailgate: across at the foot of the rear window, down both sides, and the lower edge on the tail
+  // the boot lid or tailgate: across at the foot of the rear window, down both sides, and the lower edge on the tail.
+  // A body with no rear window (the badger van: its deck zone lies a metre behind the tail) has no lid to cut: the two
+  // seams that need the foot of a window are left out, and the lower edge on the tail stays.
   const xTail = c.stations[0] + 0.12, xLid = z.deck - 0.02;
-  edge(xLid, hw * 0.66);
-  c.top(C.seam, xTail, xLid, hw * 0.66, hw * 0.66 + 0.006, { ...gap, nx: Math.max(1, Math.ceil((xLid - xTail) / 0.3)), nz: 1, both: true });
+  if (xLid > c.stations[0]) {
+    edge(xLid, hw * 0.66);
+    c.top(C.seam, xTail, xLid, hw * 0.66, hw * 0.66 + 0.006, { ...gap, nx: Math.max(1, Math.ceil((xLid - xTail) / 0.3)), nz: 1, both: true });
+  }
   const y0 = c.stAt(xTail).yb + 0.18;
   c.end(C.seam, -1, -hw * 0.66, hw * 0.66, y0, y0 + 0.006, { out: 0.003, nz: 3, both: false });
   c.part('trunk gap');

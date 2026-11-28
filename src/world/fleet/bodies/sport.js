@@ -196,7 +196,7 @@ export const SPORT = {
     }
     c.m.tube(cage, [-1.0, 1.16, -0.5], [-1.0, 1.16, 0.5], 0.028);
     c.m.tube(cage, [-1.0, 1.16, -0.5], [-1.75, 0.92, 0.45], 0.024);
-    const wx = -xF + 0.25;
+    const wx = -xF + 0.31;      // the end plates are 0.62 long: their rear edge stands on the tail plane, not behind it
     for (const z of [-0.35, 0.35]) c.m.box(cage, 0.08, 0.3, 0.02, wx + 0.04, 1.05, z, 0, 0, 0.35);
     c.m.plate(c.p(C.trim), [[wx - 0.28, 1.16], [wx + 0.26, 1.24], [wx + 0.28, 1.27], [wx - 0.28, 1.21]], -hw, hw);
     for (const z of [-hw, hw - 0.02]) c.m.box(c.p(C.trim), 0.62, 0.22, 0.02, wx, 1.17, z);

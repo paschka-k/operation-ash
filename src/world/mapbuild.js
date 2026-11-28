@@ -25,7 +25,7 @@ import { atmosphereFor } from '../core/atmosphere.js';
 import { pbrMaterial, themeTextureSet } from '../render/materials.js';
 import { addInteriors, addDetails, decorMaterials } from './details.js';
 import { buildVehicle } from './fleet.js';
-import { pickPaint, vehicleOf } from '../core/fleet.js';
+import { pickPaint, vehicleOf, quarterOf } from '../core/fleet.js';
 
 const QUARTER = Math.PI / 2;
 const TAU = Math.PI * 2;
@@ -161,7 +161,6 @@ function themeMaterials(w, L) {
 // ------------------------------------------------------------------------------------ geometry helpers
 
 const vis = { collide: false, structural: true };
-const quarterOf = (yaw) => (((Math.round((yaw || 0) / QUARTER)) % 4) + 4) % 4;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
 
 /** The frame of a piece: its quarter turn about y, then its place. */
