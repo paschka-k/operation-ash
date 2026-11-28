@@ -45,12 +45,26 @@ test('releases: the notes call maps and weapons by the names the game shows', ()
     }
     const launcher = byVersion('1.6.0').notes[lang].join(' ');
     assert.ok(launcher.includes(inGame(lang, 'w_rocket')), lang + ' 1.6.0 misses the weapon "' + inGame(lang, 'w_rocket') + '"');
+    // wave 17 says on which maps the cars cost more draw calls, and calls those maps by the names the game shows
+    const cars = byVersion('1.7.0').notes[lang].join(' ').toLowerCase();
+    for (const id of ['block', 'night']) {
+      const name = inGame(lang, 'map_' + id);
+      assert.ok(cars.includes(name.toLowerCase()), lang + ' 1.7.0 misses the map "' + name + '"');
+    }
   }
 });
 
-test('releases: the past stays as it was (the oldest eight, in order), versions strictly falling, dates never rising, new on top', () => {
-  // Only the tail is pinned: a new deploy puts a record on top and leaves the eight below it alone.
-  const past = ['1.5.0', '1.4.1', '1.4.0', '1.3.0', '1.2.0', '1.1.0', '1.0.1', '1.0.0'];
+test('releases: wave 17 names no make and no model of a car in what the player reads', () => {
+  // the game has no logos, emblems, plates or names of cars (the ids model3 and the like stay inside the code)
+  const MAKE = /tesla|тесла|\bmodel\s[3sxy]\b/i;
+  const rec = byVersion('1.7.0');
+  const text = [...rec.notes.ru, ...rec.notes.en, rec.title.ru, rec.title.en, ...rec.known.flatMap((k) => [k.ru, k.en])];
+  for (const s of text) assert.ok(!MAKE.test(s), 'names a make or a model: ' + s.slice(0, 60));
+});
+
+test('releases: the past stays as it was (the oldest ten, in order), versions strictly falling, dates never rising, new on top', () => {
+  // Only the tail is pinned: a new deploy puts a record on top and leaves the ten below it alone.
+  const past = ['1.7.0', '1.6.0', '1.5.0', '1.4.1', '1.4.0', '1.3.0', '1.2.0', '1.1.0', '1.0.1', '1.0.0'];
   const versions = RELEASES.map((r) => r.version);
   assert.ok(versions.length >= past.length, 'the history lost a record');
   assert.deepEqual(versions.slice(-past.length), past);
@@ -65,6 +79,7 @@ test('releases: the past stays as it was (the oldest eight, in order), versions 
 test('releases: a past deploy names its commit (7 hex, unique), the current one has none yet', () => {
   assert.equal(RELEASES[0].commit, null);
   assert.equal(byVersion('1.5.0').commit, 'ad82339', 'the commit that was deployed as 1.5.0');
+  assert.equal(byVersion('1.6.0').commit, '447faef', 'the commit that was deployed as 1.6.0');
   const seen = new Set();
   for (const r of RELEASES.slice(1)) {
     assert.match(r.commit, /^[0-9a-f]{7}$/, r.version);

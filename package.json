@@ -1,6 +1,6 @@
 {
   "name": "ruined-block-fps",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Browser first-person shooter: ruined city block, PBR, shadows, post-processing (Three.js)",
   "type": "module",
   "private": true,

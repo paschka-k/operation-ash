@@ -15,6 +15,9 @@
 // for the deploys before 1.4.0, whose PROGRESS.md had none, from its "Не сделано" (not done) lists.
 // 1.6.0: PROGRESS.md was not rewritten for wave 16 yet, so its list is the still-true items of the 1.5.0 one plus
 // what the commits of wave 16 say was checked only by emulation or not by ear.
+// 1.7.0: the still-true items of the PROGRESS.md of 1.6.0 (the car windows and the boxes that stuck out are gone from
+// it: wave 17 fixed them) plus what the tasks of wave 17 reported (the extra draw call for the glass, the lamps, the
+// cabins, the box height). The commit stays `null` until the next deploy puts one there.
 
 /** .autopilot/PROGRESS.md at 9b3cac5 and c4eed2f (the same file), "Не сделано". */
 const NOT_DONE_AT_FIRST = [
@@ -31,9 +34,128 @@ const NOT_DONE_AT_FIRST = [
 
 export const RELEASES = [
   {
-    version: '1.6.0',
+    version: '1.7.0',
     date: '2026-11-28',
     commit: null,
+    title: { ru: 'Волна 17: машины с прозрачными стёклами, салоном, светом и дешёвыми колёсами', en: 'Wave 17: cars with clear glass, interiors, lamps and cheaper wheels' },
+    notes: {
+      ru: [
+        'Стёкла машин теперь прозрачные: тёмные, с отражением неба, под скользящим углом непрозрачнее. За ними виден салон: пол, приборная панель с экраном, руль, сиденья по рядам, обивка дверей и потолок. Салон есть у всех закрытых машин: в автобусе водительское место, семь рядов скамеек вдоль прохода и поручни, в кабине тягача два сиденья. У двух открытых спортивных машин кабина открыта сверху, как и была.',
+        'Ночью на карте «Ночной центр» (среднее и высокое качество) светятся передние фары, задние фонари и поворотники. Днём и на низком качестве лампы только окрашены, без свечения. У пяти моделей передних фар раньше не было совсем, теперь они есть.',
+        'Колёса, на которые уходило около 60 % треугольников машины, стали заметно дешевле: у целых машин на 39-59 % меньше. Не строится то, чего не видно: протектор и стенка шины под аркой, бочка и тормоз за сплошным диском.',
+        'Мелочи кузова: дворники на лобовом стекле, зазоры капота, дверей и багажника, ручки дверей, решётка или воздухозаборники спереди по модели. Зеркала теперь у всех машин (у шести их не было). У автобуса вторая дверь и пустое табло над лобовым стеклом, у тягача настоящие боковые окна кабины.',
+        'Краска стала живой: лак с бликами, у части красок металлик, грязь у порогов, бамперов и арок, потёртости до грунта на углах бамперов и на дверях. У двух одинаковых машин износ разный: он зависит от места.',
+        'Побитые (сгоревшие) машины выглядят побитыми: вмятины до 4 см, копоть, ржавчина внизу и у арок, пятна пепла и голого металла, выбитые стёкла или тёмный закопчённый осколок, оплавленные фары, плоские обугленные шины.',
+        'Невидимая коробка машины теперь по размеру её модели: кузов выходит за неё не больше чем на 1 см (у побитой машины на 2), зеркала не в счёт. Раньше у нескольких моделей кузов торчал на 20-25 см, и там пули и игрок проходили сквозь бампер; теперь выстрел в бампер попадает в машину, а игрок упирается в него. Из-за новых размеров на девяти картах чуть сдвинулись ящики, бочки, костры и часть мест появления и подборов.',
+        'Четыре легковые машины, которые сбоку были почти одинаковы, теперь различаются длиной, высотой и линией крыши: у каждой пары профиль расходится не меньше чем на 3 % высоты.',
+        'Игра не тяжелее: на каждой из десяти карт у машин не больше треугольников, чем было, тени и затенение (AO) не дороже (на карте «Квартал» около 88 900 треугольников вместо 113 100, на карте «Ночной центр» около 106 800 вместо 132 800). Цена одна: прозрачное стекло рисуется отдельно, и на этих двух картах вызовов отрисовки на шесть больше.',
+      ],
+      en: [
+        'Car windows are clear now: dark, with a reflection of the sky, more opaque when looked along. The inside shows through them: the floor, a dashboard with its screen, a steering wheel, the seats by row, the door cards and the roof lining. Every closed car has one: the bus has a driver\'s seat, seven rows of benches along an aisle and handrails, the cab of the tractor has two seats. The two open sports cars have their cockpit open at the top, as it was.',
+        'At night on the "Downtown at Night" map (medium and high quality) the front lamps, the tail lamps and the indicators glow. By day and on low quality the lamps are only coloured, without a glow. Five models had no front lamps at all; now they have them.',
+        'The wheels, which cost about 60 % of the triangles of a car, are much cheaper: 39 to 59 % fewer on a whole car. What cannot be seen is not built: the tread and the inner wall of the tyre under the arch, the barrel and the brake behind a solid disc.',
+        'Small parts of the body: wipers on the windscreen, gaps of the bonnet, the doors and the boot lid, door handles, a grille or air intakes at the front by model. Every car has door mirrors now (six had none). The bus has a second door and a blank board over the windscreen, the cab of the tractor has real side windows.',
+        'The paint is alive: a glossy lacquer, metal flake in some colours, dirt at the sills, bumpers and arches, scuffs down to the primer at the corners of the bumpers and on the doors. Two cars of one kind wear differently: it depends on the place.',
+        'Burnt cars look battered: dents up to 4 cm, soot, rust low down and at the arches, patches of ash and bare metal, windows knocked out or left as a dark sooty shard, melted lamps, flat charred tyres.',
+        'The invisible box of a car now has the size of its model: the body stands out of it by 1 cm at most (2 cm on a burnt car), mirrors not counted. Before, the body of several models stuck out by 20 to 25 cm, and bullets and the player passed through the bumper there; now a shot at the bumper hits the car and the player stops against it. Because of the new sizes, a few crates, barrels, bonfires and some spawn and pickup places moved a little on nine maps.',
+        'The four cars that looked almost the same from the side now differ in length, height and the line of the roof: every pair has a side profile that parts by at least 3 % of the height.',
+        'The game is not heavier: on each of the ten maps the cars have no more triangles than before, and the shadows and the occlusion (AO) cost no more (on "City Block" about 88 900 triangles instead of 113 100, on "Downtown at Night" about 106 800 instead of 132 800). The price is one: the clear glass is drawn on its own, so on these two maps there are six more draw calls.',
+      ],
+    },
+    changes: {
+      added: [
+        'Clear car glass: `fleetGlass` in `src/world/fleet/materials.js` (`GLASS {opacity 0.4, grazing 0.9, power 3}`, a Fresnel term on the alpha, `transparent`, `depthWrite: false`, front faces only, `userData.casterProxy` so that shade and AO come from the proxy of the body), a batch of its own per 30 m chunk through `_addGeo` and `_flush` (`world.m.fleetGlass`, freed by `World.dispose`), `vehicleGeometry(...).glass` (`null` for a burnt car), the tint paints `C.glass` and `C.clear`.',
+        'Cabins: `src/world/fleet/interior.js` (floor, dashboard with its screen, steering wheel, seats by row, door cards, roof lining; a bus of seven rows of benches with handrails; a two-seat cab for the semi) and `CABIN[id]` in `src/core/fleet.js` (rows and seats; `null` for the open `roadster08` and `cyberroadster`). The numbers of seats are an estimate.',
+        'Small parts: `src/world/fleet/details.js` (wipers, gaps of the bonnet, the doors and the boot lid, grille bars or air intakes by `NOSE`, the second door and the blank destination board of the bus), door handles and mirrors (`Car.handles`, `Car.mirrors`, `mirrorTris`) on every model, front lamps on `model3`, `modelS`, `roadster08`, `roadster17` and `roadster26`, side windows in the cab of the semi.',
+        'Lamps in one block: `LAMPS` in `src/world/fleet/surfaces.js` (`bloom {day 3.0, night 1.2}`, `head`, `tail`, `tailDim`, `amber`) and `lampLuma`; the uniform `uLamp` of `fleetMaterial` (`LAMP_DAY = 0.14`): a lamp keeps all of its glow on a night map with bloom and 0.14 of it by day and on low quality.',
+        'Wear: `src/world/fleet/wear.js`, `applyWear` in the cache for burnt cars (`breakGlass`, `meltLamps`) and `wearInstance(geometry, seed, o)` on the clone of an example before it is placed (lacquer, metal flake, dirt and scuffs; soot, rust, ash and dents up to `DENT_MAX = 0.04` m). The seed is `o.seed ?? x * 7.13 + z * 3.71`; the cache key `id|state|paint|tarp` is the same and no vertex is added.',
+        'The budget of the fleet: `FLEET_BUDGET` (`model[id]`, `map[id]`, `callsPerCell`, `bytesPerVertex`), `footprintOf` and `colliderOf` (`COLLIDER_H = 0.9`) in `src/core/fleet.js`; `tools/fleet-stats.mjs` (`npm run fleet [-- --json | --golden]`) prints a table per model and per map and exits with 1 over the budget.',
+        'Tests: in `tests/tools/` `fleet-budget`, `fleet-golden` (with `golden/wheels.json` and `golden/body.json`), `fleet-fit` (the body inside its box), `fleet-body` (silhouettes, glass, cabin) and `fleet-wear`; in `tests/core/` the catalogue (`fleet.test.mjs`: `footprintOf`, `colliderOf`, `CABIN`, `FLEET_BUDGET`) and the layouts (`mapgen.test.mjs`).',
+      ],
+      changed: [
+        'Wheels cost 39 to 59 % fewer triangles on a whole model (no tread and inner wall under the arch, no barrel and brake behind a solid disc, a 5.5 mm polygon); the thirteen whole models 92544 -> 72604 triangles, the share of the wheels 59 -> 40 %.',
+        '`src/world/fleet.js` (1728 lines) is split into modules in `src/world/fleet/` (`mesher`, `car`, `wheels`, `materials`, `surfaces`, `set`, `interior`, `details`, `wear`, `bodies/`) and keeps its four exports (`buildVehicle`, `vehicleGeometry`, `fleetMaterial`, `fleetMaterials`); a golden test pins the vertex counts and boxes of 26 variants. `vehicleGeometry` also returns `glass`, `mirrorTris`, `parts` and `arches`.',
+        'The box of a car follows its model: a `car` or `bus` piece of a layout gets `p.model` (`pickVehicle` by the seed of the piece, no draw from the `rng` of the layout; `pieceSeed` is exported from `src/core/mapgen.js`) and its box comes from `colliderOf(p.model, p.yaw)`; `World.car`, `coveredCar`, `_parked`, `_parking` and the bus of "City Block" take it from the catalogue. There 8 cars grew from 4.3 x 1.8 m to the size of their model, the bus is 2.5 m wide instead of 2.6 and 9 boxes of `PARKING` were added (`street-colliders.json`); `world.rng` of the map still has 30057 calls.',
+        'On the nine generated maps the closing pass reads the real boxes, so some crates, barrels, bonfires, spawn and pickup places moved a little (their counts are the same) and other cars burn; on "Industrial Zone" one car changed its model (`cyberroadster` -> `roadster26`).',
+        'The side profiles of `model3`, `modelS`, `modelX` and `modelY` differ: every pair by at least 0.10 m in height or length and by at least 3 % of the height in the profile; the bodies are fitted to `footprintOf` (`Car._fit`), within 1 cm (burnt cars 2 cm).',
+        'The tail lamp stays red by day and on low quality instead of turning salmon (`uLamp`).',
+      ],
+      fixed: [
+        'The bodies of `model3`, `modelY`, `cyber3` and `cyberroadster` stood out of their box by 0.2 to 0.25 m, and bullets and the player passed through the bumper there.',
+        'Car windows were opaque and the inside showed only on open and burnt cars.',
+        'Five models had no front lamps and six had no door mirrors.',
+      ],
+      removed: [
+        'The fixed 4.3 x 1.8 m box of a car in "City Block" (the box now comes from the model).',
+      ],
+    },
+    known: [
+      {
+        ru: 'Звук на слух не проверен: весь синтезированный звук, в том числе ракетомёт и самокат.',
+        en: 'The sound was not checked by ear: all the synthesized sound, the rocket launcher and the scooter included.',
+      },
+      {
+        ru: 'Игра на телефоне проверена только эмуляцией (касания и вид в окне браузера): настоящий телефон, Safari и iPhone не пробовались. Парк машин на телефоне и на слабой видеокарте проверен только по числам вызовов отрисовки и треугольников, время кадра там не измерено.',
+        en: 'Play on a phone was checked only by emulation (touches and the view in a browser window): a real phone, Safari and an iPhone were not tried. The fleet on a phone and on a weak graphics card was checked only by the numbers of draw calls and triangles; the frame time there was not measured.',
+      },
+      {
+        ru: 'Прозрачное стекло рисуется отдельным материалом после непрозрачного уровня, поэтому вызовов отрисовки больше: +1 на каждую клетку 30 м с машиной, у которой есть стёкла («Квартал» с 7 до 13, «Ночной центр» с 8 до 14, кадр «Квартала» 378 -> 384). Треугольников у машин меньше, чем было (колёса дешевле): «Квартал» 113 148 -> 88 932, «Ночной центр» 132 808 -> 106 826. Слить стекло и кузов в один вызов нельзя.',
+        en: 'The clear glass is drawn with a material of its own after the opaque level, so there are more draw calls: +1 for every 30 m cell with a car that has windows ("City Block" 7 -> 13, "Downtown at Night" 8 -> 14, the whole frame of "City Block" 378 -> 384). The cars have fewer triangles than before (cheaper wheels): "City Block" 113148 -> 88932, "Downtown at Night" 132808 -> 106826. The glass and the body cannot be merged into one call.',
+      },
+      {
+        ru: 'Лампы машин светятся только на карте «Ночной центр» при среднем и высоком качестве; днём и на низком качестве вокруг света ничего не светится, а сильный красный без этого уходит в лососёвый цвет, поэтому лампы там только окрашены.',
+        en: 'The lamps of cars glow only on the "Downtown at Night" map on medium and high quality; by day and on low quality no glow forms around a light, and a strong red without it turns salmon, so the lamps there are only coloured.',
+      },
+      {
+        ru: 'Салон упрощён: коробки и один слой за стеклом, сиденья, приборная панель и руль узнаются, мелких деталей нет; число рядов и сидений по моделям приблизительное. У автобуса и фургона `badger` окна дверей тёмные и непрозрачные, салона за ними нет; у побитых машин салона нет (окна выбиты или закопчены).',
+        en: 'The cabins are simple: boxes and a single layer behind the glass, the seats, the dashboard and the wheel can be told but have no small parts; the rows and seats of each model are approximate. On the bus and the `badger` van the windows of the doors are dark and opaque with no cabin behind them; a burnt car has no cabin (its windows are knocked out or sooty).',
+      },
+      {
+        ru: 'Коробка машины по-прежнему высотой 0,9 м: от неё зависят перепрыгивание, укрытия и сетка путей. Выше неё у машины для пуль ничего нет, крыша и стёкла пустые.',
+        en: 'The box of a car is still 0.9 m high: jumping, the cover points and the grid of the bots\' paths depend on it. Above it there is nothing for a bullet, so the roof and the windows are empty.',
+      },
+      {
+        ru: 'Машины, как и всё остальное, порождены кодом, не отсканированы. Уровень Unreal Engine 5 (Nanite, Lumen) в WebGL недостижим; игра идёт настолько близко, насколько позволяет WebGL.',
+        en: 'The cars, like the rest, are generated by code and not scanned. Unreal Engine 5 quality (Nanite, Lumen) is out of reach in WebGL; the game goes as far as WebGL allows.',
+      },
+      {
+        ru: 'Погода прячется под всем статическим, что шире примерно полуметра (крыши, навесы, помосты, кроны); тоньше — нет, а край укрытия мягкий на ширину около 0,2 м.',
+        en: 'The weather hides under whatever static is wider than about half a metre (roofs, awnings, platforms, tree crowns); anything thinner gives no shelter, and the edge of a shelter is soft over about 0.2 m.',
+      },
+      {
+        ru: 'Карта почти каждой волны другая, поэтому за экраном загрузки карта пересобирается почти перед каждой волной: первая смена на старый город или ночь занимала 1.2–2.5 с (замер до этой волны, после неё время сборки не измерялось). Ночная карта темновата.',
+        en: 'Almost every wave is on a new map, so a map is rebuilt behind the loading screen before almost every wave: the first switch to the old town or the night map took 1.2 to 2.5 s (measured before this wave; the build time was not measured after it). The night map is rather dark.',
+      },
+      {
+        ru: 'Если карта не соберётся из-за ошибки, игра зависнет на экране загрузки.',
+        en: 'If a map fails to build because of an error, the game hangs on the loading screen.',
+      },
+      {
+        ru: 'На «Порту» над морем стоит невидимая стена у края набережной: граната, брошенная в море, отскакивает назад.',
+        en: 'On "Port" there is an invisible wall over the sea at the edge of the quay: a grenade thrown into the sea bounces back.',
+      },
+      {
+        ru: 'Окно «Что нового» выше экрана: мышью, клавиатурой и пальцем оно листается, геймпадом нет. Смена видеокарты на паузе спрашивает окном браузера, геймпадом не ответить. Видеокарту можно выбрать только под лаунчером; лаунчер без Chrome и Edge, с занятым профилем и настоящий геймпад не проверялись.',
+        en: 'The "What\'s new" window is taller than the screen: it scrolls with the mouse, the keyboard and a finger but not with a gamepad. Changing the graphics card on pause asks in a browser dialog that a gamepad cannot answer. The card can be chosen only under the launcher; the launcher without Chrome and Edge, with a busy profile, and a real gamepad were not tried.',
+      },
+      {
+        ru: 'На телефоне инвентарь («I») не открыть: вместо него полоса слотов. Магазин на окнах телефона от 667 × 375 и ниже не помещается целиком: список прокручивается внутри, шапка и «В бой» закреплены. Раскладка касаний гарантирована для окон от 540 × 280; на самых низких окнах полоса слотов при шести и больше оружиях на 5 с перекрывает радар.',
+        en: 'The inventory ("I") cannot be opened on a phone: a strip of slots stands in for it. The shop does not fit whole in phone windows of 667 x 375 and lower: the list scrolls inside while the header and "To battle" stay in place. The touch layout is guaranteed for windows from 540 x 280; in the lowest windows the strip of slots covers the radar for 5 s when there are six weapons or more.',
+      },
+      {
+        ru: 'После примерно двенадцати ракет копоть у бочек вытесняется (пул следов на 24 места, ракета тратит до двух). Мотоцикл, стоящий вплотную (ближе 0,4 м) за игроком, тормозит: разогнаться ему негде; пешего бота на полосе объезда ездок ждёт, а не объезжает.',
+        en: 'After about twelve rockets the soot on the barrels is pushed out (a pool of 24 marks, a rocket uses up to two). A motorbike that stands close (nearer than 0.4 m) behind the player brakes: it has no room to speed up; a rider waits for a bot on foot in the lane of the swerve instead of going round.',
+      },
+      {
+        ru: 'Сервер разработки и лаунчер отдают файлы странице с чужим именем хоста (DNS-rebinding); проверка есть только у `/launcher/*`, и у неё нет теста.',
+        en: 'The development server and the launcher serve files to a page that sends a foreign Host header (DNS rebinding); only `/launcher/*` checks it, and that check has no test.',
+      },
+    ],
+  },
+  {
+    version: '1.6.0',
+    date: '2026-11-28',
+    commit: '447faef',
     title: { ru: 'Волна 16: ракетомёт, случайные карты и игра на телефоне', en: 'Wave 16: rocket launcher, random maps and play on a phone' },
     notes: {
       ru: [
