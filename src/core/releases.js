@@ -13,6 +13,8 @@
 //          known: [{ru, en}]}                                   // what is still rough
 // `known` comes from the "Известные баги" (known bugs) of .autopilot/PROGRESS.md on the deploy commit, and
 // for the deploys before 1.4.0, whose PROGRESS.md had none, from its "Не сделано" (not done) lists.
+// 1.6.0: PROGRESS.md was not rewritten for wave 16 yet, so its list is the still-true items of the 1.5.0 one plus
+// what the commits of wave 16 say was checked only by emulation or not by ear.
 
 /** .autopilot/PROGRESS.md at 9b3cac5 and c4eed2f (the same file), "Не сделано". */
 const NOT_DONE_AT_FIRST = [
@@ -29,9 +31,117 @@ const NOT_DONE_AT_FIRST = [
 
 export const RELEASES = [
   {
+    version: '1.6.0',
+    date: '2026-11-28',
+    commit: null,
+    title: { ru: 'Волна 16: ракетомёт, случайные карты и игра на телефоне', en: 'Wave 16: rocket launcher, random maps and play on a phone' },
+    notes: {
+      ru: [
+        'Карта каждой волны выпадает случайно из десяти, но никогда не та же, что в волне перед ней; так и в первой волне новой игры. Магазин показывает, куда пойдёте дальше, а с волны 6 карту по-прежнему можно выбрать самому. Если погибли, волна начнётся заново на той же карте.',
+        'Новое оружие: Ракетомёт RL-9, десятое, клавиша 0, 9000 в магазине. В трубе одна ракета, запас шесть (не больше двенадцати), перезарядка три секунды. Ракета летит почти прямо и взрывается о первое, что заденет: бьёт по площади, прямое попадание добавляет урон, бочки взрываются цепочкой. Вблизи взрыв ранит и вас.',
+        'Убили босса, и остальные враги волны падают вместе с ним, новые не выходят. За них начисляются только базовые очки и деньги, без серии и бонуса за голову.',
+        'Если в волне остался один враг и вы не нашли его за полторы минуты игры, он отмечается на радаре и на большой карте пульсирующим кольцом, и появляется подсказка.',
+        'Снег зимнего посёлка, пыль пустынной деревни и дождь на стройке больше не идут сквозь крыши: ни в домах, ни под навесами и помостами.',
+        'Игра на телефоне: держите его горизонтально (в вертикальном положении игра просит повернуть и ставит паузу). Слева внизу плавающий джойстик, вытолкнутый до края он даёт бег; остальной экран это взгляд пальцем. Справа внизу кнопки огня, прыжка, прицела, приседа, перезарядки и гранаты; стрелки у боезапаса меняют оружие, касание боезапаса открывает слоты, касание радара открывает большую карту. Огонь и взгляд работают двумя пальцами сразу.',
+        'На телефоне игра начинает с низкого качества и без фотосканов (они весят около 25 МБ). В настройках качество и сканы можно вернуть (сканы после перезагрузки страницы), а `?scans` в адресе включает их сразу. `?touch` и `?notouch` в адресе включают и выключают сенсорное управление, например на компьютере.',
+        'Магазин помещается в окно от 1024 × 576 и больше; на маленьких окнах прокручивается только середина, а шапка и кнопка «В бой» остаются на месте. Список «С собой» убран: слот и боезапас показаны на плитке оружия, бесплатное пополнение теперь кнопка внизу. Все меню стоят по центру окна.',
+        'Самокат ездока гудит заметно тише: вой мотора и колёса убавлены примерно на 13 и 8 дБ.',
+      ],
+      en: [
+        'The map of every wave is drawn at random from the ten and is never the one of the wave before, in the first wave of a new game too. The shop shows where you go next, and from wave 6 you can still pick the map yourself. If you die, the wave starts again on the same map.',
+        'New weapon: the RL-9 Rocket launcher, the tenth, key 0, 9000 in the shop. One rocket in the tube, six in stock (twelve at most), a three-second reload. The rocket flies almost straight and goes off at the first thing it touches: it hurts an area, a direct hit adds damage, barrels blow up in a chain. Close by, the blast hurts you too.',
+        'Kill the boss and the rest of the wave falls with him, nobody new comes out. They pay only the base score and money, with no streak and no headshot bonus.',
+        'When one enemy is left in a wave and you have not found him in a minute and a half of play, he is marked on the radar and on the big map with a pulsing ring, and a hint appears.',
+        'The snow of the winter village, the dust of the desert village and the rain on the construction site no longer fall through roofs: not inside houses, not under awnings or platforms.',
+        'Play on a phone: hold it sideways (upright, the game asks you to turn it and pauses). A floating stick at the lower left, pushed to the rim, gives a sprint; the rest of the screen is the look, with a finger. Buttons for fire, jump, aim, crouch, reload and grenade are at the lower right; the arrows by the ammunition change the weapon, a tap on the ammunition opens the slots, a tap on the radar opens the big map. Fire and look work with two fingers at once.',
+        'On a phone the game starts on low quality and without the photoscans (they weigh about 25 MB). In Settings the quality and the scans can be brought back (the scans after a page reload), and `?scans` in the address turns them on at once. `?touch` and `?notouch` in the address turn touch controls on and off, on a computer for example.',
+        'The shop fits a window of 1024 x 576 and larger; in smaller windows only the middle scrolls, while the header and the "To battle" button stay in place. The "Carried" list is gone: the slot and the ammunition are on the weapon tile, and the free refill is a button at the bottom. All menus sit in the middle of the window.',
+        'The scooter of a rider hums much quieter: the motor whine and the wheels are down by about 13 and 8 dB.',
+      ],
+    },
+    changes: {
+      added: [
+        'Rocket launcher (`rocket`: slot 10, key `0`, price 9000): flight and blast in the pure `src/core/rocket.js` (`aimPoint`, `launchRocket`, `stepRocket`, `rocketBlast`, `rocketSelfDamage`), `ROCKET` in `rules.js`, the rocket pool and the blast in `src/game/rockets.js` (owned by `Grenades`), the weapon fields `rocket`, `reserveCap`, `magFixed` and `autoReloadMs`, the builder in `weapons/guns.js`, its row in `VIEW`, launch, hiss, blast and reload sounds, a rocket kill line in the kill feed.',
+        'Key binding `slot10` (`Digit0`) and the controls screen row "1-0" (`slotDigit`, `slotRange` in `src/core/bindings.js`).',
+        'Random map of every wave: `randomMap`, `openingMap` and `createMapRng` in `src/core/maps.js`, the stream `g.mapRng`, `g.shop = {wave, refilled, map, drawn}`, `Director.newSeed` (a fresh seed per new game; `startGame({seed})` replays one). ADR 0013.',
+        'The boss takes the wave with him: `bossFell` and `bossFallDelays` in `src/core/waves.js`, `BOSS_FALL` in `rules.js`, `Director.bossFell` and its sweep, `Enemy.fallWithBoss`; kills with source `boss` pay the base score only.',
+        'The last enemy of a wave: `src/core/lastenemy.js`, `LAST_ENEMY_REVEAL_SECS` (90), the `lastEnemy` event, a pulsing mark on the radar and the big map (`drawLastEnemyMark`) and a hint line.',
+        'Roof map for the weather: `gr.buildShelter` and `gr.clearShelter` (`src/render/pipeline.js`), `weather.setShelter` and the particle shader that reads it (`src/world/weather.js`), built once per map with weather in `switchMap`. ADR 0015.',
+        'Touch play: the pure `src/core/touch.js` (mode, quality and scans defaults, stick, look, layout, hit test, fingers), the Pointer Events layer `src/player/touch.js`, the touch buttons and stick in the HUD (`#t-layer`), the portrait overlay, `TOUCH` in `rules.js`, `body.touch` and `--t-*` in `styles.css`, the touch scheme on the Controls screen, the settings `touchMode`, `touchSens`, `qualityChosen` and `scansChosen`, the addresses `?touch`, `?notouch` and `?scans`. ADR 0014.',
+        'Tests for the rocket, touch, last-enemy, boss-fall and screens rules; ADRs 0013 to 0015.',
+      ],
+      changed: [
+        'Wave 1 and every later wave draw their map at random instead of the fixed order, `defaultMapFor` is gone, the shop offers the drawn map and a pick from wave 6 still wins. ADR 0012 is partly replaced by ADR 0013.',
+        'Shop and screens: the shop fits the window (a compact mode with a scrolling middle part on small windows), one grid of weapon and gear tiles with the slot and the ammunition on the tile, the free refill in the footer, map cards name the map only, all screens centred, safe-area insets in the HUD (`src/ui/shop.js`, `styles.css`).',
+        'Scooter voice: whine 0.16 -> 0.07 (700 Hz instead of 950), wheels 0.12 -> 0.09, voice `level: 0.5` (`ENGINE_SOUND` in `src/audio/sfx.js`).',
+        'A touch device starts on the low quality, with the pixel ratio capped at 1.5 and without photoscans until the player chooses otherwise (`qualityFor`, `scansFor`, `gr.setPixelCap`); that default is not written into the saved settings.',
+        '`upgradedSpec` leaves the magazine and the stock of a row with `magFixed` alone and `reserveMax` takes `reserveCap`.',
+        '`index.html`: the viewport blocks zoom and covers the notch (`viewport-fit=cover`), web-app meta tags and a theme colour.',
+      ],
+      fixed: [
+        'Rain, snow and dust no longer fall inside buildings, under awnings and on platforms (winter, desert and construction maps).',
+        'The shop was taller than a 720 px window and scrolled as a whole; it now fits.',
+        'Menus and screens are centred in the window.',
+      ],
+      removed: [
+        'The "Carried" list in the shop (the slot and the ammunition moved onto the weapon tile) and `defaultMapFor` (a wave no longer has a map of its own).',
+      ],
+    },
+    known: [
+      {
+        ru: 'Игра на телефоне проверена только эмуляцией (синтетические касания в окне браузера): настоящий телефон, Safari и iPhone не пробовались, кадр на телефоне не измерен. Полный экран и ландшафт игра просит по первому касанию, браузер вправе отказать.',
+        en: 'Play on a phone was checked only by emulation (synthetic touches in a browser window): a real phone, Safari and an iPhone were not tried, and the frame time on a phone was not measured. The game asks for full screen and landscape on the first tap and the browser may refuse.',
+      },
+      {
+        ru: 'На телефоне фотосканы выключены по умолчанию (включаются в настройках после перезагрузки страницы или `?scans`), качество низкое, пока вы не выберете своё.',
+        en: 'On a phone the photoscans are off by default (switched on in Settings after a page reload, or with `?scans`) and the quality is low until you pick your own.',
+      },
+      {
+        ru: 'Инвентарь («I») на телефоне не открыть: список оружия заменяет полоса слотов по касанию боезапаса.',
+        en: 'The inventory ("I") cannot be opened on a phone: the slot strip behind a tap on the ammunition stands in for the weapon list.',
+      },
+      {
+        ru: 'Звук на слух не проверен: ни ракетомёт (выстрел, шипение, взрыв, перезарядка), ни уменьшенный самокат.',
+        en: 'The sound was not checked by ear: neither the rocket launcher (launch, hiss, blast, reload) nor the quieter scooter.',
+      },
+      {
+        ru: 'Погода прячется под всем статическим, что шире примерно полуметра (крыши, навесы, помосты, кроны); тоньше — нет, а край укрытия мягкий на ширину около 0,2 м.',
+        en: 'The weather hides under whatever static is wider than about half a metre (roofs, awnings, platforms, tree crowns); anything thinner gives no shelter, and the edge of a shelter is soft over about 0.2 m.',
+      },
+      {
+        ru: 'Карта почти каждой волны другая, поэтому за экраном загрузки карта пересобирается почти перед каждой волной: первая смена на старый город или ночь занимает 1.2–2.5 с, остальные быстрее.',
+        en: 'Almost every wave is on a new map, so a map is rebuilt behind the loading screen before almost every wave: the first switch to the old town or the night map takes 1.2 to 2.5 s, later ones less.',
+      },
+      {
+        ru: 'Если карта не соберётся из-за ошибки, игра зависнет на экране загрузки.',
+        en: 'If a map fails to build because of an error, the game hangs on the loading screen.',
+      },
+      {
+        ru: 'Ночная карта темновата; окна машин непрозрачные, салон виден только у открытых и сгоревших; у некоторых моделей кузов выступает за коллайдер на 0.2–0.25 м, и там пули и игрок проходят насквозь.',
+        en: 'The night map is rather dark; car windows are opaque and the inside shows only on open and burnt cars; some models stick out of their collision box by 0.2 to 0.25 m, and bullets and the player pass through there.',
+      },
+      {
+        ru: 'На «Порту» над морем стоит невидимая стена у края набережной: граната, брошенная в море, отскакивает назад.',
+        en: 'On "Port" there is an invisible wall over the sea at the edge of the quay: a grenade thrown into the sea bounces back.',
+      },
+      {
+        ru: 'Окно «Что нового» выше экрана: мышью, клавиатурой и пальцем оно листается, геймпадом нет. Смена видеокарты на паузе спрашивает окном браузера, геймпадом не ответить.',
+        en: 'The "What\'s new" window is taller than the screen: it scrolls with the mouse, the keyboard and a finger but not with a gamepad. Changing the graphics card on pause asks in a browser dialog that a gamepad cannot answer.',
+      },
+      {
+        ru: 'Лаунчер без Chrome и Edge, с занятым профилем и настоящий геймпад не проверялись.',
+        en: 'The launcher without Chrome and Edge, with a busy profile, and a real gamepad were not tried.',
+      },
+      {
+        ru: 'Сервер разработки и лаунчер отдают файлы странице с чужим именем хоста (DNS-rebinding); проверка есть только у `/launcher/*`, и у неё нет теста.',
+        en: 'The development server and the launcher serve files to a page that sends a foreign Host header (DNS rebinding); only `/launcher/*` checks it, and that check has no test.',
+      },
+    ],
+  },
+  {
     version: '1.5.0',
     date: '2026-11-20',
-    commit: null,
+    commit: 'ad82339',
     title: { ru: 'Волна 15: десять карт и новые машины', en: 'Wave 15: ten maps and new vehicles' },
     notes: {
       ru: [

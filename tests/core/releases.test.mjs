@@ -43,11 +43,18 @@ test('releases: the notes call maps and weapons by the names the game shows', ()
     for (const key of ['w_rifle', 'w_carbine']) {
       assert.ok(fixes.includes(inGame(lang, key)), lang + ' 1.4.1 misses the weapon "' + inGame(lang, key) + '"');
     }
+    const launcher = byVersion('1.6.0').notes[lang].join(' ');
+    assert.ok(launcher.includes(inGame(lang, 'w_rocket')), lang + ' 1.6.0 misses the weapon "' + inGame(lang, 'w_rocket') + '"');
   }
 });
 
-test('releases: eight records, versions strictly falling, dates never rising, new on top', () => {
-  assert.deepEqual(RELEASES.map((r) => r.version), ['1.5.0', '1.4.1', '1.4.0', '1.3.0', '1.2.0', '1.1.0', '1.0.1', '1.0.0']);
+test('releases: the past stays as it was (the oldest eight, in order), versions strictly falling, dates never rising, new on top', () => {
+  // Only the tail is pinned: a new deploy puts a record on top and leaves the eight below it alone.
+  const past = ['1.5.0', '1.4.1', '1.4.0', '1.3.0', '1.2.0', '1.1.0', '1.0.1', '1.0.0'];
+  const versions = RELEASES.map((r) => r.version);
+  assert.ok(versions.length >= past.length, 'the history lost a record');
+  assert.deepEqual(versions.slice(-past.length), past);
+  assert.equal(new Set(versions).size, versions.length, 'a version listed twice');
   for (let i = 1; i < RELEASES.length; i++) {
     assert.ok(compareVersions(RELEASES[i - 1].version, RELEASES[i].version) > 0, RELEASES[i].version);
     assert.ok(RELEASES[i - 1].date >= RELEASES[i].date, RELEASES[i].version + ' date');
@@ -57,6 +64,7 @@ test('releases: eight records, versions strictly falling, dates never rising, ne
 
 test('releases: a past deploy names its commit (7 hex, unique), the current one has none yet', () => {
   assert.equal(RELEASES[0].commit, null);
+  assert.equal(byVersion('1.5.0').commit, 'ad82339', 'the commit that was deployed as 1.5.0');
   const seen = new Set();
   for (const r of RELEASES.slice(1)) {
     assert.match(r.commit, /^[0-9a-f]{7}$/, r.version);
