@@ -55,9 +55,12 @@ test('budget: a measure passes only a budget that is big enough, down to one tri
 });
 
 test('budget: the glass may cost one draw call more per chunk with a vehicle, and no more', () => {
-  const withCalls = (extra) => ({ ...STATS, maps: STATS.maps.map((m) => ({ ...m, calls: m.calls + extra(m) })) });
-  assert.deepEqual(checkBudget(withCalls((m) => m.cells * FLEET_BUDGET.callsPerCell)), [], 'a batch of glass in every chunk');
-  const bad = checkBudget(withCalls((m) => (m.id === 'block' ? m.cells + 1 : 0)));
+  // absolute: the calls are the chunks of the bodies plus the chunks of the glass whatever the measure found (the glass is
+  // there since wave 17 task 03), so the test holds with the glass in the fleet and without it
+  const withGlass = (glass) => ({ ...STATS, maps: STATS.maps.map((m) => ({ ...m, calls: m.cells + glass(m) })) });
+  assert.deepEqual(checkBudget(withGlass(() => 0)), [], 'no glass at all');
+  assert.deepEqual(checkBudget(withGlass((m) => m.cells * FLEET_BUDGET.callsPerCell)), [], 'a batch of glass in every chunk');
+  const bad = checkBudget(withGlass((m) => (m.id === 'block' ? m.cells + 1 : 0)));
   assert.equal(bad.length, 1, 'one call more than that: ' + bad.join('; '));
   assert.ok(bad[0].includes('map block draw calls of the glass'), bad[0]);
   // the opaque chunks do not grow: a chunk more than the budget knows is over, glass or no glass
@@ -69,7 +72,7 @@ test('budget: the memory of the vertices counts 56 bytes a vertex and does not g
   const night = STATS.maps.find((m) => m.id === 'night');
   assert.equal(night.bytes, night.tris * 3 * FLEET_BUDGET.bytesPerVertex, 'position, normal, colour, surf, uv: 14 floats, no indices');
   assert.ok(night.bytes <= 22.32e6, 'the night map: ' + night.bytes + ' bytes against 22.3 MB');
-  const fat = copy(FLEET_BUDGET);
+  const fat = tight();                                 // as big as the measure, so that the byte count alone can trip it (the wheels of task 02 left the fleet far under the base)
   fat.bytesPerVertex = 55;                              // the vertices got a byte fatter than the budget knows
   assert.ok(checkBudget(STATS, fat).some((s) => s.includes('vertex memory')));
 });

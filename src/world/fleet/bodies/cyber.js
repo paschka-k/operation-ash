@@ -3,6 +3,9 @@
 import { C } from '../surfaces.js';
 import { flatSection } from '../car.js';
 
+/** The window of a door cut into the solid lower body: dark and glossy, but not a pane (there is nothing behind it to see). */
+const DOOR_GLASS = { color: 0x0d1013, metal: 0.6, rough: 0.08 };
+
 export const CYBER = {
   badger(c) {
     const { L, W } = c, hw = W / 2, xF = L / 2, R = c.v.wheelR;
@@ -64,8 +67,9 @@ export const CYBER = {
     });
     // the door on the kerb side
     c.side(C.trim, xF - 2.2, xF - 1.15, 0.35, 1.3, { both: false, out: 0.006 });
-    c.side(C.glass, xF - 2.15, xF - 1.2, 0.5, 1.28, { both: false, out: 0.009 });
+    c.side(DOOR_GLASS, xF - 2.15, xF - 1.2, 0.5, 1.28, { both: false, out: 0.009 });
     c.side(C.seam, xF - 1.69, xF - 1.66, 0.35, 1.3, { both: false, out: 0.011, nx: 1 });
+    c.handles([xF - 1.35], 0.85, { len: 0.12 });
     c.end(C.head, 1, -hw * 0.8, hw * 0.8, 0.94, 0.96, { both: false, inset: -0.02 });
     for (const z of [hw * 0.6, hw * 0.8]) {
       c.end(C.lamp, 1, z - 0.09, z + 0.09, 0.6, 0.76);
@@ -143,6 +147,7 @@ export const CYBER = {
     for (const a of [xa, xb]) c.side(C.matte, a - R - 0.17, a + R + 0.17, (x) => Math.max(0.38, c.archY(x)), (x) => Math.max(0.47, c.archY(x) + 0.09), { out: 0.008, nx: 12 });
     c.side(C.seam, -1.0, -0.97, 1.2, 1.5, { out: 0.003 });
     c.seams([cowl - 0.1, 0.08, -0.95], 0.4, 1.15);
+    c.handles([0.22, -0.12], 1.02, { len: 0.16 });
     c.mirrors(cowl - 0.1, 1.24, { len: 0.22, paint: C.trim, d: 0.06 });
   },
 };

@@ -286,11 +286,7 @@ test('lamps: the head lamps, tail lamps and indicators pass the bloom of a night
   assert.ok(lampLuma(LAMPS.tail) > 8 * 0.19, 'the tail lamps were at 0.19, under the night threshold, before this task');
 });
 
-// These models draw no head lamp geometry at all (their body builders in bodies/ lay the strips outside the nose: seen on the
-// code of commit 1034fec too); the light of their tail lamps is still tested. Whoever adds the lamps takes the model off the list.
-const NO_HEAD_LAMPS = ['roadster08', 'roadster17', 'roadster26', 'model3', 'modelS'];
-
-test('lamps: every whole model glows at the back and (where it has head lamps) in front, and every glowing vertex is between the two thresholds (no bloom needed on low)', () => {
+test('lamps: every whole model glows at the back and in front, and every glowing vertex is between the two thresholds (no bloom needed on low)', () => {
   for (const v of FLEET) {
     const m = modelOf(v.id), K = arr(m.geometry, 'color'), S = arr(m.geometry, 'surf'), P = arr(m.geometry, 'position');
     let front = 0, back = 0, lo = Infinity, hi = 0;
@@ -301,7 +297,7 @@ test('lamps: every whole model glows at the back and (where it has head lamps) i
       if (P[i * 3] > 0) front++; else back++;
     }
     assert.ok(back > 10, `${v.id}: tail lamps: ${back}`);
-    if (!NO_HEAD_LAMPS.includes(v.id)) assert.ok(front > 10, `${v.id}: head lamps: ${front}`);
+    assert.ok(front > 10, `${v.id}: head lamps: ${front}`);
     assert.ok(lo > LAMPS.bloom.night * 1.25, `${v.id}: the dimmest lamp vertex ${lo.toFixed(2)} clears the night threshold`);
     assert.ok(hi < LAMPS.bloom.day, `${v.id}: the brightest ${hi.toFixed(2)} is under the day threshold`);
   }

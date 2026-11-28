@@ -30,8 +30,17 @@ function grime() {
 }
 
 
+/**
+ * How much of the glow of the lamps is let through: all of it at night where the bloom pass lets a lamp glow, and this
+ * share where nothing blooms (by day, and on low, which has no bloom). A red of 7 in the HDR buffer turns salmon in the
+ * tone map; about a seventh of it stays red.
+ */
+const LAMP_DAY = 0.14;
+const lampFactor = (gr) => (gr && gr.atm && gr.atm.night && gr.bloom ? 1 : LAMP_DAY);
+
 /** The one material of the set for a renderer: colour per vertex times grime, metalness, roughness and glow from `surf`. */
 export function fleetMaterial(gr) {
+  const lamp = { value: lampFactor(gr) };
   const tex = grime();
   tex.map.colorSpace = THREE.SRGBColorSpace;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1, map: tex.map, roughnessMap: tex.rough });
@@ -39,22 +48,27 @@ export function fleetMaterial(gr) {
   m.userData = { casterProxy: true, aoProxy: true, texWorld: [1.25, 1.25] };
   if (gr && gr.prepareMaterial) gr.prepareMaterial(m);
   const hook = m.onBeforeCompile, key = m.customProgramCacheKey;
+  m.onBeforeRender = () => { lamp.value = lampFactor(gr); };
   m.onBeforeCompile = (shader, renderer) => {
     if (hook) hook.call(m, shader, renderer);
+    shader.uniforms.uLamp = lamp;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 surf;\nvarying vec3 vSurf;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSurf;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSurf;\nuniform float uLamp;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp( roughnessFactor * vSurf.y, 0.04, 1.0 );')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= vSurf.x;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vSurf.z;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vSurf.z * uLamp;\ndiffuseColor.rgb *= mix( 1.0, uLamp, clamp( vSurf.z, 0.0, 1.0 ) );');
   };
   m.customProgramCacheKey = () => (key ? key.call(m) : '') + '+fleet';
   m.needsUpdate = true;
   return m;
 }
 
+
+/** The glass numbers in one place: how clear a pane is looked through, how opaque it gets looked along, and how fast. */
+const GLASS = { opacity: 0.4, grazing: 0.9, power: 3 };
 
 /**
  * The glass of the vehicles: a transparent material of its own, so that its batch is drawn after the opaque level
@@ -63,10 +77,23 @@ export function fleetMaterial(gr) {
  * vertex format of the body (position, normal, colour, surf, uv); its colour per vertex is the tint of the model.
  */
 export function fleetGlass(gr) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.05, transparent: true, opacity: 0.45, depthWrite: false });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.05, transparent: true, opacity: GLASS.opacity, depthWrite: false });
   m.name = 'fleetGlass';
   m.userData = { casterProxy: true };
   if (gr && gr.prepareMaterial) gr.prepareMaterial(m);
+  // a pane shows the cabin when it is looked through and the sky when it is looked along: the nearer to the plane of the
+  // glass the view, the more opaque it is (a Fresnel term on the alpha, so that the reflection of the environment shows)
+  const hook = m.onBeforeCompile, key = m.customProgramCacheKey;
+  m.onBeforeCompile = (shader, renderer) => {
+    if (hook) hook.call(m, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', [
+      `float paneFresnel = pow( 1.0 - clamp( abs( dot( normalize( vViewPosition ), normal ) ), 0.0, 1.0 ), ${GLASS.power.toFixed(1)} );`,
+      `diffuseColor.a = mix( diffuseColor.a, ${GLASS.grazing.toFixed(2)}, paneFresnel );`,
+      '#include <opaque_fragment>',
+    ].join('\n'));
+  };
+  m.customProgramCacheKey = () => (key ? key.call(m) : '') + '+fleetGlass';
+  m.needsUpdate = true;
   return m;
 }
 

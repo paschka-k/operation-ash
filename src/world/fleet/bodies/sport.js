@@ -41,10 +41,10 @@ export const SPORT = {
       c.m.tube(c.p(C.trim), [open[0] + 0.02, 1.08, z], [open[0] + 0.08, 0.85, z + 0.2], 0.025, 6);
     }
     // teardrop headlamps, side intakes, four round tail lamps
-    c.side(C.lamp, xF - 0.42, xF - 0.04, (x) => 0.52 + (xF - x) * 0.18, (x) => 0.6 + (xF - x) * 0.11);
-    c.side(C.head, xF - 0.36, xF - 0.08, (x) => 0.54 + (xF - x) * 0.18, (x) => 0.585 + (xF - x) * 0.11, { out: 0.008 });
+    c.side(C.lamp, xF - 0.38, xF - 0.04, (x) => c.crest(x) - 0.1, (x) => c.crest(x) - 0.012);
+    c.side(C.head, xF - 0.34, xF - 0.08, (x) => c.crest(x) - 0.085, (x) => c.crest(x) - 0.03, { out: 0.008 });
     c.side(C.matte, xF - 3.05, xF - 2.88, 0.38, 0.64, { out: -0.02 });
-    for (const z of [hw * 0.45, hw * 0.72]) for (const s of [1, -1]) c.m.cyl(c.p(C.tail), 0.055, 0.03, -xF - 0.005, 0.66, z * s, 'x', 12);
+    for (const z of [hw * 0.45, hw * 0.72]) for (const s of [1, -1]) c.m.cyl(c.p(C.tail), 0.055, 0.03, -xF + 0.01, 0.66, z * s, 'x', 12);
     c.end(C.grille, 1, -hw * 0.45, hw * 0.45, 0.3, 0.38, { both: false });
     c.end(C.matte, -1, -hw * 0.5, hw * 0.5, 0.33, 0.42, { both: false });
     c.seams([cowl - 0.05, xF - 2.85], 0.25, 0.8);
@@ -76,9 +76,9 @@ export const SPORT = {
       shape: { glassMid: 0.45, bulge: 0.02, rail: 0.03, low: 0.45, belt: 0.93 },
       zones: { cowl, roofF, roofR, deck, sideF: cowl - 0.08, sideR: xF - 3.2, roof: 'glass' },
     });
-    c.side(C.lamp, xF - 0.5, xF - 0.05, (x) => 0.43 + (xF - x) * 0.25, (x) => 0.47 + (xF - x) * 0.27);
-    c.side(C.head, xF - 0.44, xF - 0.1, (x) => 0.445 + (xF - x) * 0.25, (x) => 0.46 + (xF - x) * 0.27, { out: 0.007 });
-    c.side(C.tail, -xF + 0.02, -xF + 0.38, 0.8, 0.84, { out: 0.006 });
+    c.side(C.lamp, xF - 0.3, xF - 0.04, (x) => c.crest(x) - 0.09, (x) => c.crest(x) - 0.012);
+    c.side(C.head, xF - 0.28, xF - 0.08, (x) => c.crest(x) - 0.075, (x) => c.crest(x) - 0.026, { out: 0.007 });
+    c.side(C.tail, -xF + 0.02, -xF + 0.38, (x) => c.crest(x) - 0.06, (x) => c.crest(x) - 0.008, { out: 0.006 });
     c.end(C.tail, -1, hw * 0.3, hw * 0.75, 0.79, 0.82);
     c.end(C.grille, 1, -hw * 0.5, hw * 0.5, 0.24, 0.32, { both: false });
     c.end(C.matte, -1, -hw * 0.7, hw * 0.7, 0.24, 0.4, { both: false });
@@ -116,7 +116,9 @@ export const SPORT = {
     for (const s of [1, -1]) {
       const z0 = hw * 0.62, x0 = xF - 0.36;
       c.m.with(place(0, 0, 0, 0, 0, 0, 1, 1, s), () => {
-        c.m.tri([x0, 0.585, z0 + 0.12], [xF - 0.05, 0.47, z0 + 0.14], [x0 + 0.1, 0.6, z0 - 0.18], c.p(C.head));
+        const A = [x0, 0.585, z0 + 0.12], B = [xF - 0.05, 0.47, z0 + 0.14], K = [x0 + 0.1, 0.6, z0 - 0.18];
+        const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], AB = mid(A, B), BK = mid(B, K), KA = mid(K, A);
+        for (const t of [[A, AB, KA], [AB, B, BK], [KA, BK, K], [AB, BK, KA]]) c.m.tri(t[0], t[1], t[2], c.p(C.head));
         c.m.tri([x0 - 0.02, 0.58, z0 + 0.14], [xF - 0.03, 0.455, z0 + 0.16], [x0 + 0.1, 0.594, z0 - 0.21], c.p(C.lamp));
       });
     }
@@ -125,8 +127,8 @@ export const SPORT = {
     c.end(C.matte, -1, -hw * 0.85, hw * 0.85, 0.18, 0.42, { both: false });
     for (let i = 0; i < 4; i++) {
       const z = (i - 1.5) * 0.24;
-      c.m.cyl(c.p(C.nozzle), 0.055, 0.12, -xF + 0.02, 0.3, z, 'x', 12, 0.045);
-      c.m.cyl(c.p(C.under), 0.04, 0.02, -xF - 0.04, 0.3, z, 'x', 10);
+      c.m.cyl(c.p(C.nozzle), 0.055, 0.12, -xF + 0.06, 0.3, z, 'x', 12, 0.045);
+      c.m.cyl(c.p(C.under), 0.04, 0.02, -xF, 0.3, z, 'x', 10);
     }
     for (let i = 0; i < 5; i++) c.m.box(c.p(C.matte), 0.4, 0.14, 0.012, -xF + 0.22, 0.2, (i - 2) * 0.3);
     const sx = -xF + 0.28;
@@ -135,6 +137,7 @@ export const SPORT = {
     c.end(C.grille, 1, -hw * 0.6, hw * 0.6, 0.19, 0.27, { both: false });
     c.side(C.matte, xF - 3.1, xF - 2.9, 0.36, 0.62, { out: -0.015 });
     c.seams([cowl - 0.03, xF - 2.88], 0.2, 0.78);
+    c.handles([xF - 2.7], 0.7, { len: 0.12 });
     c.mirrors(cowl - 0.06, 0.82, { len: 0.16, h: 0.07 });
   },
 
@@ -170,7 +173,7 @@ export const SPORT = {
       section: flatSection, smooth: false, step: 0.14, smoothDeg: 16,
       shape: { chamfer: 0.05, belt: 0.99 },
       zones: {
-        cowl, roofF: 0.0, roofR: -1, deck: 0.0, side: false, roof: 'glass', open, rail: C.trim,
+        cowl, roofF: 0.02, roofR: -1, deck: 0.0, side: false, roof: 'trim', open, rail: C.trim,
         upper: (x) => (x > cowl - 0.02 ? teal : x < frameX + 0.02 ? C.frame : undefined),
         lower: (x, j) => (x < frameX + 0.02 ? C.frame : j === 2 && x < xa - 0.45 && x > xa - 1.25 ? teal : undefined),
       },
@@ -198,12 +201,12 @@ export const SPORT = {
     c.m.plate(c.p(C.trim), [[wx - 0.28, 1.16], [wx + 0.26, 1.24], [wx + 0.28, 1.27], [wx - 0.28, 1.21]], -hw, hw);
     for (const z of [-hw, hw - 0.02]) c.m.box(c.p(C.trim), 0.62, 0.22, 0.02, wx, 1.17, z);
     // the diffuser: tall black fins under the tail, the lamps in thin strips
-    for (let i = 0; i < 7; i++) c.m.plate(c.p(C.trim), [[-xF - 0.18, 0.06], [-xF + 0.5, 0.06], [-xF + 0.5, 0.3], [-xF - 0.18, 0.74]], (i - 3) * 0.24 - 0.007, (i - 3) * 0.24 + 0.007);
+    for (let i = 0; i < 7; i++) c.m.plate(c.p(C.trim), [[-xF + 0.004, 0.06], [-xF + 0.5, 0.06], [-xF + 0.5, 0.3], [-xF + 0.004, 0.66]], (i - 3) * 0.24 - 0.007, (i - 3) * 0.24 + 0.007);
     c.end(C.tail, -1, -hw * 0.55, hw * 0.55, 0.8, 0.815, { both: false });
     c.end(C.head, 1, -hw * 0.66, hw * 0.66, 0.295, 0.31, { both: false });
     c.end(C.matte, 1, -hw * 0.76, hw * 0.76, 0.25, 0.285, { both: false });
     // the splitter under the nose
-    c.m.plate(c.p(C.trim), [[xF - 0.55, 0.1], [xF + 0.12, 0.1], [xF + 0.12, 0.13], [xF - 0.55, 0.16]], -hw * 0.95, hw * 0.95);
+    c.m.plate(c.p(C.trim), [[xF - 0.55, 0.1], [xF - 0.004, 0.1], [xF - 0.004, 0.13], [xF - 0.55, 0.16]], -hw * 0.95, hw * 0.95);
     // rivets along the panel edges
     for (let x = waist + 0.04; x < xa - 0.4; x += 0.22) c.side(C.rivet, x, x + 0.02, 0.7, 0.72, { out: 0.006, nx: 1, ny: 1 });
     c.seams([xa - 0.45, -0.1], 0.22, 0.84, { w: 0.006 });

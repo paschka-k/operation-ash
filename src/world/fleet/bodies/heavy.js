@@ -24,11 +24,8 @@ export const HEAVY = {
       ],
       step: 0.2,
       shape: { glassMid: 0.5, bulge: 0.0, rail: 0.06, low: 0.5, sill: 0.1 },
-      zones: { cowl: xF - 0.62, roofF: xF - 1.5, roofR: -9, deck: xF - 1.52, side: false, roof: 'body' },
+      zones: { cowl: xF - 0.62, roofF: xF - 1.5, roofR: -9, deck: xF - 2.1, sideF: xF - 0.8, sideR: xF - 2.0, pillars: [[xF - 1.42, 0.05]], roof: 'body', rail: c.paint },
     });
-    // side windows of the doors
-    c.side(C.trim, xF - 2.05, xF - 1.0, 1.86, (x) => Math.min(2.72, 2.16 + (xF - 1.0 - x) * 0.9));
-    c.side(C.glass, xF - 2.0, xF - 1.06, 1.9, (x) => Math.min(2.68, 2.16 + (xF - 1.06 - x) * 0.9), { out: 0.008 });
     // a strip of light across the nose and the lamps under it
     c.end(C.head, 1, -hw * 0.75, hw * 0.75, 1.13, 1.15, { both: false, inset: -0.02 });
     c.side(C.head, xF - 0.32, xF - 0.06, 0.98, 1.02, { out: 0.007 });
@@ -46,7 +43,7 @@ export const HEAVY = {
     for (const s of [1, -1]) c.m.box(P(c.paint), back - xm - 1.0, 0.85, 0.04, (back + xm + 1.0) / 2 - 0.02, 0.83, s * (hw - 0.04));
     c.m.cyl(P(C.frame), 0.45, 0.08, xm, 1.2, 0, 'y', 16);
     c.m.box(P(C.frame), 0.5, 0.12, 0.35, xm + 0.55, 1.18, 0, 0, 0, 0.3);
-    for (const z of [hw - 0.15, -hw + 0.15]) c.m.box(P(C.matte), 0.02, 0.5, 0.55, end - 0.05, 0.55, z);
+    for (const z of [hw - 0.3, -hw + 0.3]) c.m.box(P(C.matte), 0.02, 0.5, 0.5, end - 0.05, 0.55, z);
     for (const z of [hw - 0.3, -hw + 0.3]) c.m.box(P(C.tail), 0.03, 0.06, 0.25, end - 0.08, 0.9, z);
     c.m.plate(P(C.matte), [[xm - 1.25, R * 2 + 0.08], [xm + 1.25, R * 2 + 0.08], [xm + 1.25, R * 2 + 0.03], [xm - 1.25, R * 2 + 0.03]], -hw + 0.02, hw - 0.02);
     c.proxyBoxes.push([back - end, 0.6, hw * 1.6, (back + end) / 2, 0.8, 0]);

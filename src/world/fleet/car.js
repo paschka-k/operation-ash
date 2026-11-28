@@ -1,11 +1,20 @@
 // The builder of one model: the hull lofted from cross sections, the strips laid on it, the wheels and the
-// small parts, then the geometry and the low hull for the shadow and occlusion passes.
+// small parts, then the geometry and the low hull for the shadow and occlusion passes. The panes of glass are
+// built into a mesher of their own (this.g), the door mirrors into another (this.mir): finish() makes three
+// things of them, the body with its wheels, the glass, and the proxy.
 
 import * as THREE from 'three';
 import { lerp, clamp, vnoise, curve, place, MIRROR, sub, cross } from './math.js';
 import { C, CHAR, bodyPaint, burnt } from './surfaces.js';
+import { footprintOf } from '../../core/fleet.js';
 import { Mesher } from './mesher.js';
 import { wheelMesher, buildWheel } from './wheels.js';
+
+/** How far the body may stand out of its ground plan, metres (the ground plan test of the task allows a centimetre). */
+const FIT = 0.006;
+
+/** The glass of a door mirror: reflective and dark, but not a pane (the panes are C.glass and C.clear, which go to the glass geometry). */
+const MIRROR_GLASS = { color: 0x10141a, metal: 0.9, rough: 0.06 };
 
 // ------------------------------------------------------------------------------------- sections
 // A half section runs from the bottom centre out and up the side to the top centre: eleven points,
@@ -68,12 +77,21 @@ export class Car {
     this.burnt = o.state === 'burnt';
     this.paint = this.burnt ? CHAR : bodyPaint(o.paint);
     this.m = new Mesher();          // the body: sinks when the car burnt out
+    this.g = new Mesher();          // the panes of glass (only whole cars have any: the windows of a wreck are holes)
+    this.mir = new Mesher();        // the door mirrors, the one thing that stands out of the ground plan of the model
     this.w = new Mesher();          // the wheels
+    this.parts = [];                // the names of the small parts and of the cabin, one entry per part (see part())
     this.proxyBoxes = [];
     this.axles = [];
     this.L = v.length; this.W = v.width; this.H = v.height;
     this.xF = v.length / 2; this.xR = -v.length / 2;
   }
+
+  /** The mesher a paint is built into: the glass tints go to the panes, everything else to the body. */
+  out(paint) { return paint === C.glass || paint === C.clear ? this.g : this.m; }
+
+  /** Note a part of the car by name ('wiper blade', 'seat', ...): tests and tools read the list from the geometry of the model. */
+  part(name, n = 1) { for (let i = 0; i < n; i++) this.parts.push(name); }
 
   /** A paint as this car wears it (burnt: charred, lamps out). */
   p(paint) { return this.burnt ? (paint === this.paint || (paint && paint.body) ? CHAR : burnt(paint)) : paint; }
@@ -207,9 +225,9 @@ export class Car {
         for (const s of [1, -1]) {
           const m = (p) => [p[0], p[1], p[2] * s], mn = (n) => [n[0], n[1], n[2] * s];
           if (paint) {
-            const pp = this.p(paint);
-            if (s > 0) { this.m.tri(A, B, Cc, pp, nA, nB, nC); this.m.tri(A, Cc, D, pp, nA, nC, nD); }
-            else { this.m.tri(m(A), m(Cc), m(B), pp, mn(nA), mn(nC), mn(nB)); this.m.tri(m(A), m(D), m(Cc), pp, mn(nA), mn(nD), mn(nC)); }
+            const pp = this.p(paint), M = this.out(pp);
+            if (s > 0) { M.tri(A, B, Cc, pp, nA, nB, nC); M.tri(A, Cc, D, pp, nA, nC, nD); }
+            else { M.tri(m(A), m(Cc), m(B), pp, mn(nA), mn(nC), mn(nB)); M.tri(m(A), m(D), m(Cc), pp, mn(nA), mn(nD), mn(nC)); }
           }
           // the inside of the shell: a burnt car seen through its empty windows, an open car's tub
           if (shell && (j > 0 || !this.burnt)) {
@@ -279,6 +297,9 @@ export class Car {
     return null;
   }
 
+  /** Height of the top of the side surface at x: a strip laid on the side (a lamp) may not reach above it. */
+  crest(x) { const s = this.stAt(x); return Math.min(s.yc, s.yt); }
+
   /** Height and normal of the top at station x and half width z (|z| below the top edge), or null. */
   topPoint(x, z) {
     const pts = this.sectionAt(x);
@@ -331,14 +352,15 @@ export class Car {
 
   /** A grid of points rows[a][b] as quads facing out (the right side's order), mirrored when both. */
   _grid(rows, paint, both, flip = false) {
+    const M = this.out(paint);
     for (let a = 0; a < rows.length - 1; a++) {
       for (let b = 0; b < rows[a].length - 1; b++) {
         let A = rows[a][b], B = rows[a + 1][b], Cc = rows[a + 1][b + 1], D = rows[a][b + 1];
         if (flip) [B, D] = [D, B];
-        this.m.quad(A, B, Cc, D, paint);
+        M.quad(A, B, Cc, D, paint);
         if (both) {
           const m = (p) => [p[0], p[1], -p[2]];
-          this.m.quad(m(A), m(D), m(Cc), m(B), paint);
+          M.quad(m(A), m(D), m(Cc), m(B), paint);
         }
       }
     }
@@ -376,12 +398,12 @@ export class Car {
         }
         rows.push(row);
       }
-      const pp = this.p(paint);
+      const pp = this.p(paint), M = this.out(pp);
       for (let b = 0; b < rows.length - 1; b++) {
         for (let k = 0; k < 2; k++) {
           const A = rows[b][k], B = rows[b + 1][k], Cc = rows[b + 1][k + 1], D = rows[b][k + 1];
           const t = cross(sub(B, A), sub(D, A));
-          if (t[0] * end > 0) this.m.quad(A, B, Cc, D, pp); else this.m.quad(A, D, Cc, B, pp);
+          if (t[0] * end > 0) M.quad(A, B, Cc, D, pp); else M.quad(A, D, Cc, B, pp);
         }
       }
     };
@@ -425,33 +447,44 @@ export class Car {
   }
 
   // ------------------------------------------------------------------ small parts
-  /** A door mirror on a stalk at (x, y) of the right side, mirrored. */
+  /**
+   * A door mirror on a mount at (x, y) of the right side, mirrored: a foot on the door, a stalk, the housing and
+   * the glass of the mirror (the mirror glass is a paint of its own, not a pane: it stays in the opaque body).
+   * Built into this.mir, the tail of the body, so that the ground plan of the model can be read without them.
+   */
   mirrors(x, y, o = {}) {
+    y = Math.min(y, this.stAt(x).yt - 0.04);
     const sp = this.sidePoint(x, y);
     if (!sp) return;
-    const z = sp.z, len = o.len ?? 0.2, h = o.h ?? 0.11, d = o.d ?? 0.07, paint = this.p(o.paint ?? this.paint);
+    const z = sp.z, len = o.len ?? 0.2, h = o.h ?? 0.11, d = o.d ?? 0.07, paint = this.p(o.paint ?? this.paint), M = this.mir;
     for (const s of [1, -1]) {
       const m = place(x, y + (o.up ?? 0.03), s * (z + 0.03 + len / 2), 0, s * -0.12, 0);
-      this.m.with(m, () => {
-        this.m.geo(new THREE.CapsuleGeometry(h / 2, len - h, 3, 8).rotateX(Math.PI / 2).scale(d / h, 1, 1), paint);
-        this.m.box(this.p(C.glass), 0.004, h * 0.75, len * 0.8, -d / 2 - 0.001, 0, 0);
+      M.with(m, () => {
+        M.geo(new THREE.CapsuleGeometry(h / 2, len - h, 2, 6).rotateX(Math.PI / 2).scale(d / h, 1, 1), paint);
+        M.box(this.p(MIRROR_GLASS), 0.004, h * 0.75, len * 0.8, -d / 2 - 0.001, 0, 0);
       });
-      this.m.tube(this.p(o.stalk ?? C.trim), [x + 0.02, y - 0.03, s * (z - 0.01)], [x, y + (o.up ?? 0.03) - 0.02, s * (z + 0.05)], 0.012, 5);
+      M.tube(this.p(o.stalk ?? C.trim), [x + 0.02, y - 0.03, s * (z - 0.01)], [x, y + (o.up ?? 0.03) - 0.02, s * (z + 0.05)], 0.012, 4);
+      M.box(this.p(C.trim), 0.07, 0.06, 0.014, x + 0.02, y - 0.03, s * (z + 0.003));   // the foot on the door
+    }
+    this.part('mirror', 2); this.part('mirror mount', 2);
+  }
+
+  /** Flush handles: a dark slot with a lip at each x, at height y (both sides: two handles for each x). */
+  handles(xs, y, o = {}) {
+    const len = o.len ?? 0.2, h = o.h ?? 0.035;
+    for (const x of xs) {
+      this.side(o.paint ?? C.trim, x - len / 2, x + len / 2, y - h / 2, y + h / 2, { out: 0.005, nx: 2, ny: 1 });
+      this.part('handle', 2);
     }
   }
 
-  /** Flush handles: a dark slot with a lip at each x, at height y. */
-  handles(xs, y, o = {}) {
-    const len = o.len ?? 0.2, h = o.h ?? 0.035;
-    for (const x of xs) this.side(o.paint ?? C.trim, x - len / 2, x + len / 2, y - h / 2, y + h / 2, { out: 0.005, nx: 2, ny: 1 });
-  }
-
-  /** Door cuts: thin dark lines up the side at each x between heights y0 and y1. */
+  /** Door cuts: thin dark lines up the side at each x between heights y0 and y1 (the gaps between the doors). */
   seams(xs, y0, y1, o = {}) {
     for (const x of xs) {
       const lean = o.lean ?? 0, w = o.w ?? 0.007;
       this.side(C.seam, x - w / 2, x + w / 2, y0, y1, { out: 0.0025, nx: 1, ny: 3 });
       if (lean) this.side(C.seam, x - w / 2 + lean, x + w / 2 + lean, y1, y1 + 0.001, { out: 0.0025, nx: 1, ny: 1 });
+      this.part('door gap');
     }
   }
 
@@ -463,13 +496,16 @@ export class Car {
       this.m.box(pp, 0.5, 0.12, wd, x, y + 0.06, z, 0, 0, -0.08);
       this.m.box(pp, 0.13, back, wd * 0.92, x - 0.27, y + back / 2 + 0.05, z, 0, 0, 0.22);
       if (!this.burnt) this.m.box(pp, 0.1, 0.16, wd * 0.5, x - 0.36, y + back + 0.08, z, 0, 0, 0.22);
+      this.part('seat');
     }
   }
 
-  /** The steering wheel at (x, y, z), its plane leaning back. */
-  steering(x, y, z) {
-    const g = new THREE.TorusGeometry(0.17, 0.018, 5, 14);
+  /** The steering wheel at (x, y, z), its plane leaning back. o.seg: [sides of the rim, segments round it], the cabins use fewer. */
+  steering(x, y, z, o = {}) {
+    const [rs, ts] = o.seg || [5, 14];
+    const g = new THREE.TorusGeometry(0.17, 0.018, rs, ts);
     this.m.geo(g, this.p(C.trim), place(x, y, z, 0, Math.PI / 2, 0).multiply(place(0, 0, 0, -0.45, 0, 0)));
+    this.part('steering wheel');
   }
 
   // ------------------------------------------------------------------ tarpaulin
@@ -516,6 +552,11 @@ export class Car {
   }
 
   // ------------------------------------------------------------------ finish
+  /**
+   * The model: {geometry, glass, proxy, triangles, wheelTris, mirrorTris, parts}. geometry is the body, then the
+   * door mirrors (mirrorTris of its triangles), then the wheels (wheelTris): the order the ground plan test and the
+   * wheels' golden numbers rely on.
+   */
   finish() {
     this._wheels();
     const out = new Mesher();
@@ -523,20 +564,37 @@ export class Car {
     // a burnt car sits down on its rims, a little lopsided
     const lean = this.burnt ? place(0, -sag, 0, 0.012, 0, -0.008) : null;
     out.merge(this.m, lean);
+    const nBody = out.pos.length;
+    out.merge(this.mir, lean);
     out.merge(this.w);
+    this._fit(out.pos, 0, nBody);
+    this._fit(this.g.pos, 0, this.g.pos.length);
     const { geometry, glass } = this.splitGlass(out);
     geometry.computeBoundingBox();
     const proxy = this._proxyGeometry(sag);
     // the wheels are the tail of the geometry: wheelTris of its triangles
-    return { geometry, glass, proxy, triangles: out.triangles, wheelTris: this.w.triangles };
+    return { geometry, glass, proxy, triangles: out.triangles + this.g.triangles, wheelTris: this.w.triangles, mirrorTris: this.mir.triangles, parts: this.parts.slice() };
   }
 
   /**
-   * The geometry of the merged body and wheels, with the glass panes taken out of it into a geometry of their
-   * own (the same vertex format), or null when the model has none. A stub: no glass is split off yet.
+   * The body stays inside the ground plan of its catalogue row (core/fleet.js footprintOf, which the colliders of the
+   * places are cut from) to FIT metres: whatever sticks out further, a lean, a dent or a part laid a little too far,
+   * is pressed back to the edge of the plan. The mirrors and the wheels are not touched.
+   */
+  _fit(pos, from, to) {
+    const f = footprintOf(this.v.id), hx = f.length / 2 + FIT, hz = f.width / 2 + FIT;
+    for (let i = from; i < to; i += 3) {
+      if (pos[i] > hx) pos[i] = hx; else if (pos[i] < -hx) pos[i] = -hx;
+      if (pos[i + 2] > hz) pos[i + 2] = hz; else if (pos[i + 2] < -hz) pos[i + 2] = -hz;
+    }
+  }
+
+  /**
+   * The geometry of the merged body and wheels, and the panes of glass (built apart, see out()) as a geometry of
+   * their own in the same vertex format, or null when the model has none: the windows of a wreck are holes.
    */
   splitGlass(out) {
-    return { geometry: out.geometry(), glass: null };
+    return { geometry: out.geometry(), glass: this.g.triangles ? this.g.geometry() : null };
   }
 
   _proxyGeometry(sag) {

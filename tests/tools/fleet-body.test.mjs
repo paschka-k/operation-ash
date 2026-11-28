@@ -1,0 +1,438 @@
+// The body of the parked vehicles (wave 17, task 03): the transparent glass split off the body, the cabin seen through it,
+// the small parts, the silhouettes of Model 3, S, X and Y, the ground plan, and the triangles all of that may cost.
+// Needs three.js (vehicleGeometry), so it lives in tests/tools. Every expectation comes from the task or the catalogue,
+// not from the geometry under test: the base triangle counts are the ones measured before the wave (notes.md section 6).
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { test, assert } from '../harness.mjs';
+import { FLEET, CABIN, vehicleOf, footprintOf } from '../../src/core/fleet.js';
+import { vehicleGeometry, buildVehicle, fleetMaterials } from '../../src/world/fleet.js';
+import { C } from '../../src/world/fleet/surfaces.js';
+import { fleetGlass, fleetMaterial } from '../../src/world/fleet/materials.js';
+
+const OPEN = ['roadster08', 'cyberroadster'];
+const CLOSED = FLEET.map((v) => v.id).filter((id) => !OPEN.includes(id));
+const whole = (id, o = {}) => { const v = vehicleOf(id); return vehicleGeometry(id, { state: 'parked', paint: v.look.paints[0], tarp: 0, ...o }); };
+const burnt = (id) => vehicleGeometry(id, { state: 'burnt', tarp: 0 });
+
+// ------------------------------------------------------------------------------------------------ geometry reading
+/** The triangles of a geometry as flat arrays [ax, ay, az, bx, by, bz, cx, cy, cz], from vertex `from` to `to`. */
+function trisOf(g, from = 0, to = g.attributes.position.count) {
+  const P = g.attributes.position.array, out = [];
+  for (let i = from; i + 2 < to; i += 3) out.push(Array.from(P.subarray(i * 3, i * 3 + 9)));
+  return out;
+}
+const normalOf = (t) => {
+  const ux = t[3] - t[0], uy = t[4] - t[1], uz = t[5] - t[2], vx = t[6] - t[0], vy = t[7] - t[1], vz = t[8] - t[2];
+  const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx], l = Math.hypot(...n) || 1;
+  return [n[0] / l, n[1] / l, n[2] / l];
+};
+const centroidOf = (t) => [(t[0] + t[3] + t[6]) / 3, (t[1] + t[4] + t[7]) / 3, (t[2] + t[5] + t[8]) / 3];
+/** The body of a model without its wheels (the tail of the geometry) and without its mirrors (just before the wheels). */
+function bodyTris(out, withMirrors = true) {
+  const n = out.geometry.attributes.position.count - out.wheelTris * 3;
+  return trisOf(out.geometry, 0, withMirrors ? n : n - out.mirrorTris * 3);
+}
+/** Moller-Trumbore, front faces only (the fleet draws FrontSide): the distance to the nearest front-facing hit, or Infinity. */
+function rayHit(list, o, d, minT = 0) {
+  let best = Infinity;
+  for (const t of list) {
+    const e1 = [t[3] - t[0], t[4] - t[1], t[5] - t[2]], e2 = [t[6] - t[0], t[7] - t[1], t[8] - t[2]];
+    const p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+    const det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+    if (det > -1e-12) continue;                              // back face, or edge on
+    const s = [o[0] - t[0], o[1] - t[1], o[2] - t[2]], u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) / det;
+    if (u < 0 || u > 1) continue;
+    const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]];
+    const v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
+    if (v < 0 || u + v > 1) continue;
+    const dist = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
+    if (dist > minT && dist < best) best = dist;
+  }
+  return best;
+}
+const lin = (hex) => { const c = (n) => { const x = n / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return [c((hex >> 16) & 255), c((hex >> 8) & 255), c(hex & 255)]; };
+const TINTS = [lin(C.glass.color), lin(C.clear.color)];
+const isTint = (a, i) => TINTS.some((t) => Math.abs(a[i] - t[0]) < 1e-5 && Math.abs(a[i + 1] - t[1]) < 1e-5 && Math.abs(a[i + 2] - t[2]) < 1e-5);
+const count = (parts, name) => parts.filter((p) => p === name).length;
+
+// ------------------------------------------------------------------------------------------------ glass
+// What panes each model has (the task: sides, windscreen, rear window, glass roof "where they are"); the open ones only the windscreen.
+const PANES = {
+  semi: { side: 1, front: 1, rear: 0, roof: 0 },
+  roadster17: { side: 1, front: 1, rear: 1, roof: 1 }, roadster26: { side: 1, front: 1, rear: 1, roof: 1 },
+  model3: { side: 1, front: 1, rear: 1, roof: 1 }, modelS: { side: 1, front: 1, rear: 1, roof: 1 },
+  modelX: { side: 1, front: 1, rear: 1, roof: 0 }, modelY: { side: 1, front: 1, rear: 1, roof: 1 },
+  badger: { side: 1, front: 1, rear: 1, roof: 0 }, cyberbus: { side: 1, front: 1, rear: 1, roof: 0 },
+  cyber3: { side: 1, front: 1, rear: 1, roof: 1 }, cybertruck: { side: 1, front: 1, rear: 1, roof: 1 },
+  roadster08: { side: 0, front: 1, rear: 0, roof: 0 }, cyberroadster: { side: 0, front: 1, rear: 0, roof: 0 },
+};
+const facing = (list, test) => list.filter((t) => test(normalOf(t))).length;
+
+test('glass: every closed model has its glass in a geometry of its own: sides, windscreen, rear window and glass roof where it has them', () => {
+  for (const id of CLOSED) {
+    const out = whole(id), want = PANES[id];
+    assert.ok(out.glass && out.glass.isBufferGeometry, id + ': glass is a geometry, not null');
+    const g = trisOf(out.glass);
+    assert.ok(g.length >= 20, id + ': the glass is more than a token: ' + g.length + ' triangles');
+    assert.equal(facing(g, (n) => n[2] > 0.5) > 0 && facing(g, (n) => n[2] < -0.5) > 0, !!want.side, id + ': side panes on both sides');
+    assert.equal(facing(g, (n) => n[0] > 0.15 && n[1] > 0.25) > 0, !!want.front, id + ': windscreen');
+    assert.equal(facing(g, (n) => n[0] < -0.15) > 0, !!want.rear, id + ': rear window');
+    // a glass roof is flat glass facing up; the Model X has a body roof, but its windscreen runs far back and is nearly flat at the top, so only the glass roofs are asserted
+    if (want.roof) assert.ok(facing(g, (n) => n[1] > 0.9) > 0, id + ': glass roof');
+  }
+});
+
+test('glass: the open roadster08 and cyberroadster have a windscreen and nothing else of glass', () => {
+  for (const id of OPEN) {
+    const out = whole(id), g = out.glass ? trisOf(out.glass) : [];
+    assert.ok(g.length > 0, id + ': a windscreen');
+    assert.equal(facing(g, (n) => Math.abs(n[2]) > 0.5), 0, id + ': no side panes');
+    assert.equal(facing(g, (n) => n[0] < -0.15), 0, id + ': no rear window');
+    assert.ok(facing(g, (n) => n[0] > 0.15 && n[1] > 0.25) > 0, id + ': the windscreen faces forward and up');
+  }
+});
+
+test('glass: the body keeps none of the glass strips (no double geometry), and the glass has nothing but its tint', () => {
+  for (const id of FLEET.map((v) => v.id)) {
+    const out = whole(id), col = out.geometry.attributes.color.array;
+    let bad = 0;
+    for (let i = 0; i < col.length; i += 3) if (isTint(col, i)) bad++;
+    assert.equal(bad, 0, id + ': ' + bad + ' body vertices still wear a glass tint');
+    if (out.glass) {
+      const gc = out.glass.attributes.color.array;
+      for (let i = 0; i < gc.length; i += 3) assert.ok(isTint(gc, i), id + ': a glass vertex of another colour');
+    }
+  }
+});
+
+test('glass: the badger and the bus are tinted lighter than the others, and the glass is one of two tints per model', () => {
+  const tint = (id) => whole(id).glass.attributes.color.array[0];
+  for (const id of ['badger', 'cyberbus']) assert.ok(tint(id) > lin(C.glass.color)[0] * 3, id + ' is lighter');
+  for (const id of ['model3', 'modelX', 'semi', 'cybertruck']) assert.ok(Math.abs(tint(id) - lin(C.glass.color)[0]) < 1e-5, id + ' is dark');
+});
+
+test('glass: a burnt-out model has empty windows and no glass geometry (the shell and its holes stay as they were)', () => {
+  for (const v of FLEET) {
+    const out = burnt(v.id);
+    assert.equal(out.glass, null, v.id + ': burnt has no glass');
+    assert.ok(!out.parts.includes('floor') && !out.parts.includes('headliner'), v.id + ': no cabin in a wreck');
+  }
+});
+
+/** A world stand-in, what buildVehicle touches. */
+function standIn() {
+  const prepared = [], batches = new Map();
+  return {
+    prepared, batches, gr: { prepareMaterial: (m) => prepared.push(m) }, m: {}, kindOf: new Map(), casterProxies: [], aoProxies: [],
+    _addGeo(mat, geo) { if (!batches.has(mat)) batches.set(mat, []); batches.get(mat).push(geo); },
+  };
+}
+
+test('glass: buildVehicle puts the glass of a closed model into world.m.fleetGlass and its body into fleetBody; a wreck puts no glass', () => {
+  const w = standIn();
+  buildVehicle(w, 'model3', { x: 3, z: 4, yaw: Math.PI / 2, paint: 'white' });
+  buildVehicle(w, 'cyberbus', { x: -20, z: 4, yaw: 0 });
+  const mats = fleetMaterials(w);
+  assert.equal(w.batches.get(mats.body).length, 2);
+  assert.equal(w.batches.get(mats.glass).length, 2, 'both closed models give a glass batch entry');
+  assert.equal(w.casterProxies.length, 2, 'the shadow proxy is still one per vehicle');
+  const g = w.batches.get(mats.glass)[0];
+  g.computeBoundingBox();
+  assert.ok(Math.abs(g.boundingBox.min.x + g.boundingBox.max.x) / 2 - 3 < 1.2 && Math.abs((g.boundingBox.min.z + g.boundingBox.max.z) / 2 - 4) < 1.2, 'the glass is placed like the body');
+  const w2 = standIn();
+  buildVehicle(w2, 'model3', { x: 0, z: 0, state: 'burnt' });
+  assert.equal(w2.batches.has(fleetMaterials(w2).glass), false, 'a wreck has no glass batch');
+});
+
+test('glass: the material is mostly clear looked through and grows opaque looked along, and keeps the hook of the cascaded shadows', () => {
+  let ran = 0;
+  const gr = { prepareMaterial: (m) => { m.onBeforeCompile = () => { ran++; }; m.customProgramCacheKey = () => 'cascades'; } };
+  const m = fleetGlass(gr), shader = { vertexShader: '', fragmentShader: ['main() {', '#include <opaque_fragment>', '}'].join('\n') };
+  assert.ok(m.opacity > 0.2 && m.opacity <= 0.5, 'a pane looked through shows the cabin: opacity ' + m.opacity);
+  m.onBeforeCompile(shader, null);
+  assert.equal(ran, 1, 'the hook of prepareMaterial runs first');
+  assert.ok(/dot\( normalize\( vViewPosition \), normal \)/.test(shader.fragmentShader), 'the angle between the view and the pane');
+  assert.ok(/diffuseColor\.a = mix\(/.test(shader.fragmentShader), 'the alpha moves towards the grazing value');
+  assert.ok(shader.fragmentShader.indexOf('paneFresnel') < shader.fragmentShader.indexOf('#include <opaque_fragment>'), 'before the colour is written');
+  assert.ok(m.customProgramCacheKey().startsWith('cascades'), 'the program key keeps what prepareMaterial put in it, and adds its own');
+  assert.ok(m.customProgramCacheKey().length > 'cascades'.length);
+});
+
+test('lamps: the glow of a lamp is full only at night where the bloom lets it glow, and a seventh of it by day and on low (a bright red turns salmon in the tone map)', () => {
+  const gr = { prepareMaterial() {}, atm: { night: false }, bloom: {} };
+  const m = fleetMaterial(gr), shader = {
+    uniforms: {}, vertexShader: ['#include <common>', '#include <begin_vertex>'].join('\n'),
+    fragmentShader: ['#include <common>', '#include <roughnessmap_fragment>', '#include <metalnessmap_fragment>', '#include <emissivemap_fragment>'].join('\n'),
+  };
+  m.onBeforeCompile(shader, null);
+  assert.ok(/uniform float uLamp;/.test(shader.fragmentShader), 'the shader takes the factor');
+  assert.ok(/totalEmissiveRadiance \+= vColor\.rgb \* vSurf\.z \* uLamp;/.test(shader.fragmentShader), 'the glow of the vertex is scaled by it');
+  assert.ok(/diffuseColor\.rgb \*= mix\( 1\.0, uLamp, clamp\( vSurf\.z, 0\.0, 1\.0 \) \);/.test(shader.fragmentShader), 'and so is the colour of the lamp itself (a full red lit by the sun is orange too)');
+  const k = () => { m.onBeforeRender(); return shader.uniforms.uLamp.value; };
+  assert.equal(k(), 0.14, 'by day, with bloom');
+  gr.atm.night = true;
+  assert.equal(k(), 1, 'at night, with bloom: the lamps may bloom');
+  gr.bloom = null;
+  assert.equal(k(), 0.14, 'at night on low, where nothing blooms');
+  gr.atm.night = false;
+  assert.equal(k(), 0.14, 'by day on low');
+});
+
+// ------------------------------------------------------------------------------------------------ cabin
+test('cabin: a closed model has a floor, a dashboard, a steering wheel, the seats of CABIN and a headliner', () => {
+  for (const id of CLOSED) {
+    const parts = whole(id).parts, cab = CABIN[id];
+    assert.ok(cab, id + ' has a CABIN row');
+    for (const p of ['floor', 'dash', 'steering wheel', 'headliner']) assert.ok(parts.includes(p), id + ': ' + p);
+    assert.equal(count(parts, 'door card'), 2, id + ': a card on each door');
+    const seats = cab.seats.reduce((s, n) => s + n, 0);
+    assert.equal(cab.rows, cab.seats.length);
+    assert.equal(count(parts, 'seat'), seats, id + ': one seat per seat of CABIN');
+  }
+});
+
+test('cabin: the bus has benches in rows and handrails, the tractor a cab with two seats', () => {
+  const bus = whole('cyberbus').parts;
+  assert.equal(count(bus, 'bench'), 14, 'seven rows, a bench each side of the aisle');
+  assert.ok(count(bus, 'handrail') >= 4, 'handrails');
+  assert.equal(count(whole('semi').parts, 'seat'), 2);
+  assert.ok(whole('semi').parts.includes('floor'));
+});
+
+test('cabin: the open roadster08 and cyberroadster keep the cockpit they had, and get no second cabin on top', () => {
+  for (const id of OPEN) {
+    const parts = whole(id).parts;
+    assert.equal(count(parts, 'seat'), 2, id + ': the two seats of the cockpit, once');
+    for (const p of ['floor', 'headliner', 'door card', 'dash', 'bench']) assert.ok(!parts.includes(p), id + ': no ' + p);
+    assert.ok(parts.includes('steering wheel'));
+  }
+});
+
+test('cabin: one layer, no back faces: no triangle has a twin on the same three corners', () => {
+  const key = (p) => p.map((x) => Math.round(x * 1000)).join(',');
+  for (const id of FLEET.map((v) => v.id)) {
+    const out = whole(id), seen = new Set(), twins = [];
+    for (const g of [out.geometry, out.glass].filter(Boolean)) {
+      for (const t of trisOf(g, 0, g.attributes.position.count - (g === out.geometry ? out.wheelTris * 3 : 0))) {
+        const k = [key(t.slice(0, 3)), key(t.slice(3, 6)), key(t.slice(6, 9))].sort().join('|');
+        if (seen.has(k)) twins.push(k); else seen.add(k);
+      }
+    }
+    assert.equal(twins.length, 0, id + ': ' + twins.length + ' doubled triangles');
+  }
+});
+
+/** Rays from outside through the panes of a model: the share that reach an opaque front face inside the car. */
+function seen(id, pane, pick, dirOf) {
+  const out = whole(id), glass = trisOf(out.glass), body = bodyTris(out), v = vehicleOf(id);
+  const hw = v.width / 2;
+  let tried = 0, hit = 0;
+  for (const t of glass) {
+    const n = normalOf(t);
+    if (!pane(n)) continue;
+    const c = centroidOf(t);
+    if (!pick(c, v)) continue;
+    const d = dirOf(n), len = Math.hypot(...d), dn = d.map((x) => x / len), o = c.map((x, i) => x - dn[i] * 2.5);
+    tried++;
+    const t0 = rayHit(body, o, dn, 2.4);                            // beyond the pane (the pane is at 2.5)
+    if (t0 < Infinity) { const p = o.map((x, i) => x + dn[i] * t0); if (Math.abs(p[2]) < hw - 0.01) hit++; }
+  }
+  return { tried, share: tried ? hit / tried : 0 };
+}
+
+test('cabin: the inside shows through the side panes, the windscreen, the rear window and the glass roof', () => {
+  for (const id of CLOSED) {
+    const want = PANES[id], low = (c, v) => c[1] < v.height * 0.5 + 0.4;
+    const sideR = seen(id, (n) => n[2] > 0.5, (c, v) => c[2] > 0 && low(c, v), (n) => [-n[0], -n[1] - 0.3, -n[2]]);
+    assert.ok(sideR.tried >= 4 && sideR.share >= 0.55, id + ': side panes ' + JSON.stringify(sideR));
+    const sideL = seen(id, (n) => n[2] < -0.5, (c, v) => c[2] < 0 && low(c, v), (n) => [-n[0], -n[1] - 0.3, -n[2]]);
+    assert.ok(sideL.tried >= 4 && sideL.share >= 0.55, id + ': left side panes ' + JSON.stringify(sideL));
+    const front = seen(id, (n) => n[0] > 0.15 && n[1] > 0.25, () => true, (n) => [-n[0], -n[1], -n[2]]);
+    assert.ok(front.tried >= 2 && front.share >= 0.55, id + ': windscreen ' + JSON.stringify(front));
+    if (want.rear) {
+      const rear = seen(id, (n) => n[0] < -0.15, () => true, (n) => [-n[0], -n[1] - 0.2, -n[2]]);
+      assert.ok(rear.tried >= 2 && rear.share >= 0.5, id + ': rear window ' + JSON.stringify(rear));
+    }
+    if (want.roof) {
+      const roof = seen(id, (n) => n[1] > 0.9, () => true, (n) => [0.25, -n[1], 0]);
+      assert.ok(roof.tried >= 2 && roof.share >= 0.55, id + ': glass roof ' + JSON.stringify(roof));
+    }
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ small parts
+const NEEDS = ['wiper blade', 'wiper arm', 'hood gap', 'door gap', 'handle', 'mirror', 'mirror mount'];
+test('details: every closed model has two wipers with their arms, the gaps of hood and doors, handles, mirrors on mounts and a grille or intakes', () => {
+  for (const id of CLOSED) {
+    const parts = whole(id).parts;
+    for (const p of NEEDS) assert.ok(parts.includes(p), id + ': ' + p);
+    assert.equal(count(parts, 'wiper blade'), 2, id + ': two blades');
+    assert.equal(count(parts, 'wiper arm'), 2, id + ': two arms');
+    assert.equal(count(parts, 'mirror'), 2, id + ': two mirrors');
+    assert.equal(count(parts, 'mirror mount'), 2, id + ': each on a mount');
+    assert.ok(count(parts, 'handle') >= 2, id + ': handles');
+    assert.ok(parts.includes('grille') || parts.includes('intake'), id + ': a grille or air intakes');
+    if (id !== 'semi' && id !== 'cyberbus') assert.ok(parts.includes('trunk gap'), id + ': the gap of the boot or tailgate');
+  }
+});
+
+test('details: the bus has doors with gaps and a blank destination board, the tractor a grille', () => {
+  const bus = whole('cyberbus').parts;
+  assert.ok(count(bus, 'door leaf') >= 2 && bus.includes('door gap'), 'two door leaves with a gap');
+  assert.equal(count(bus, 'board'), 1, 'one blank destination board');
+  assert.ok(whole('semi').parts.includes('grille'));
+});
+
+test('details: no lettering, emblems, badges or plates: nothing in the parts or the paints is named after one, and the uv is the plain box projection', () => {
+  const words = /logo|emblem|badge|letter|text|label|brand|number|licen[cs]e|plate|tesla|tsla|sticker|decal/i;
+  for (const k of Object.keys(C)) assert.ok(!words.test(k), 'paint ' + k);
+  for (const v of FLEET) {
+    for (const out of [whole(v.id), burnt(v.id)]) {
+      for (const p of out.parts) assert.ok(!words.test(p), v.id + ' part ' + p);
+      assert.deepEqual(Object.keys(out.geometry.attributes).sort(), ['color', 'normal', 'position', 'surf', 'uv'], v.id + ': no attribute for a texture of text');
+    }
+    // the uv of the box projection is a function of the position: two vertices at one place have one uv
+    const out = whole(v.id), P = out.geometry.attributes.position.array, U = out.geometry.attributes.uv.array, at = new Map();
+    for (let i = 0; i < P.length / 3; i += 7) {
+      const u = U[i * 2] + ',' + U[i * 2 + 1];
+      // each uv is one of the three coordinate pairs of the vertex, times 0.8 (Mesher.geometry)
+      const ok = [[P[i * 3 + 2], P[i * 3 + 1]], [P[i * 3], P[i * 3 + 2]], [P[i * 3], P[i * 3 + 1]]].some(([a, b]) => Math.abs(U[i * 2] - a * 0.8) < 1e-4 && Math.abs(U[i * 2 + 1] - b * 0.8) < 1e-4);
+      assert.ok(ok, v.id + ': uv ' + u + ' is not a projection of the position');
+      at.set(u, 1);
+    }
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ triangles
+// The body (without the wheels) before the wave, parked and burnt: the golden numbers of commit 1034fec divided by 3.
+const BASE = {
+  semi: [2084, 3112], roadster08: [3000, 4524], roadster17: [2776, 4508], roadster26: [3264, 5196], model3: [3028, 4892], modelS: [2820, 4624],
+  modelX: [3280, 5228], modelY: [3140, 4840], badger: [2520, 3980], cyberbus: [2700, 4184], cyber3: [2948, 4692], cyberroadster: [3156, 4688], cybertruck: [3036, 4932],
+};
+const CAP = (id) => (id === 'semi' ? 3000 : id === 'cyberbus' ? 1500 : 1000);   // the task: cars and pickups 1000, the bus 1500, the tractor 3000
+
+test('budget: body, cabin, glass and small parts add no more than 1000 triangles to a car or pickup, 1500 to the bus, 3000 to the tractor', () => {
+  for (const v of FLEET) {
+    const [p0, b0] = BASE[v.id];
+    const out = whole(v.id), add = out.geometry.attributes.position.count / 3 - out.wheelTris + (out.glass ? out.glass.attributes.position.count / 3 : 0) - p0;
+    assert.ok(add <= CAP(v.id), `${v.id}: +${add} triangles over the cap ${CAP(v.id)}`);
+    const wreck = burnt(v.id), addB = wreck.geometry.attributes.position.count / 3 - wreck.wheelTris - b0;
+    assert.ok(addB <= CAP(v.id), `${v.id} burnt: +${addB}`);
+    // a wreck gets no new parts; what it gains is the pair of door mirrors that the old builder never laid on six models (184 triangles) and the head lamps of five models whose strips stood outside the nose (up to 100)
+    assert.ok(addB <= 280, `${v.id} burnt: a wreck gets no new parts, only its mirrors and lamps (+${addB})`);
+  }
+  // the proxy of the shadow maps does not grow
+  const PROXY = { semi: 328, roadster08: 284, roadster17: 300, roadster26: 300, model3: 316, modelS: 332, modelX: 332, modelY: 316, badger: 316, cyberbus: 524, cyber3: 316, cyberroadster: 316, cybertruck: 348 };
+  for (const v of FLEET) assert.ok(whole(v.id).proxy.attributes.position.count / 3 <= PROXY[v.id], v.id + ': proxy');
+});
+
+// ------------------------------------------------------------------------------------------------ silhouettes
+/** The top edge of the body along its length: 21 stations, the middle of each of 21 equal bins; the height where the plane x = station cuts the topmost triangle of the middle strip (|z| <= 0.8 of the half width), divided by the height of the model. */
+function profile(id, stations = 21) {
+  const v = vehicleOf(id), out = whole(id), list = [...bodyTris(out, false), ...trisOf(out.glass)], res = [];
+  for (let i = 0; i < stations; i++) {
+    const x = -v.length / 2 + (v.length * (i + 0.5)) / stations;
+    let top = 0;
+    for (const t of list) {
+      for (let e = 0; e < 3; e++) {
+        const a = [t[e * 3], t[e * 3 + 1], t[e * 3 + 2]], b = [t[((e + 1) % 3) * 3], t[((e + 1) % 3) * 3 + 1], t[((e + 1) % 3) * 3 + 2]];
+        if ((a[0] - x) * (b[0] - x) > 0 || a[0] === b[0]) continue;
+        const s = (x - a[0]) / (b[0] - a[0]), y = a[1] + (b[1] - a[1]) * s, z = a[2] + (b[2] - a[2]) * s;
+        if (Math.abs(z) <= (0.8 * v.width) / 2 && y > top) top = y;
+      }
+    }
+    res.push(top / v.height);
+  }
+  return res;
+}
+const diverge = (a, b) => a.reduce((s, y, i) => s + Math.abs(y - b[i]), 0) / a.length;
+
+// The threshold of the task: every pair of Model 3, S, X, Y differs by 0.10 m in height or length, and their side profiles
+// (21 stations, length and height scaled to one) differ by 3 % of the height on average.
+const PAIR = 0.03;
+const FOUR = ['model3', 'modelS', 'modelX', 'modelY'];
+test('silhouettes: Model 3, S, X and Y differ by 0.10 m in height or length, in each of the six pairs', () => {
+  for (let i = 0; i < 4; i++) {
+    for (let j = i + 1; j < 4; j++) {
+      const a = vehicleOf(FOUR[i]), b = vehicleOf(FOUR[j]);
+      assert.ok(Math.abs(a.height - b.height) >= 0.1 - 1e-9 || Math.abs(a.length - b.length) >= 0.1 - 1e-9, FOUR[i] + ' / ' + FOUR[j]);
+    }
+  }
+  const L = (id) => vehicleOf(id).length, H = (id) => vehicleOf(id).height;
+  assert.ok(L('modelS') > L('model3') && L('modelS') > L('modelY'), 'the S is the longer liftback');
+  assert.ok(H('modelX') > H('modelY') && H('modelY') > H('model3') && H('modelY') > H('modelS'), 'the X is the tallest, the Y a crossover above the saloons');
+});
+
+test('silhouettes: the side profiles of the six pairs differ by 3 % of the height on average (21 stations, length and height scaled to one)', () => {
+  const P = Object.fromEntries(FOUR.map((id) => [id, profile(id)]));
+  for (const id of FOUR) assert.equal(P[id].length, 21);
+  for (let i = 0; i < 4; i++) {
+    for (let j = i + 1; j < 4; j++) {
+      const d = diverge(P[FOUR[i]], P[FOUR[j]]);
+      assert.ok(d >= PAIR, `${FOUR[i]} / ${FOUR[j]}: ${(d * 100).toFixed(2)} % is under ${PAIR * 100} %`);
+    }
+  }
+});
+
+test('silhouettes: the shapes are the ones asked for: a saloon with a boot lid, a long liftback, a fastback crossover, a tall upright one', () => {
+  const P = Object.fromEntries(FOUR.map((id) => [id, profile(id)]));
+  const at = (id, u) => P[id][Math.min(20, Math.floor(u * 21))];
+  // the boot: a flat lid behind a steep rear window (Model 3) against a roof that keeps falling to the tail (S, Y)
+  assert.ok(at('model3', 0.05) < at('model3', 0.25) - 0.15, 'Model 3: a rear window that drops to a lid');
+  assert.ok(at('modelX', 0.05) > at('model3', 0.05) + 0.1 && at('modelX', 0.05) > at('modelS', 0.05) + 0.1, 'Model X: a tall tail');
+  assert.ok(at('modelS', 0.3) > at('modelY', 0.3) + 0.0 || at('modelS', 0.15) < at('modelY', 0.15), 'S and Y fall to the tail differently');
+  // the tallest part of each roof
+  const peak = (id) => P[id].indexOf(Math.max(...P[id]));
+  assert.ok(peak('modelX') <= peak('model3') + 1, 'the X holds its roof further back');
+});
+
+// ------------------------------------------------------------------------------------------------ ground plan
+test('footprint: no model, whole or burnt, stands out of footprintOf by more than a centimetre (mirrors apart)', () => {
+  for (const v of FLEET) {
+    const f = footprintOf(v.id);
+    for (const [state, out] of [['parked', whole(v.id)], ['burnt', burnt(v.id)]]) {
+      // a burnt-out tyre bulges 1.8 cm under its rim (the wheels are task 02's): a wreck gets two centimetres, a whole car one
+      const EPS = state === 'burnt' ? 0.02 : 0.01;
+      const parts = [...bodyTris(out, false)];
+      const n = out.geometry.attributes.position.count;
+      parts.push(...trisOf(out.geometry, n - out.wheelTris * 3, n));            // the wheels
+      if (out.glass) parts.push(...trisOf(out.glass));
+      const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (const t of parts) for (let k = 0; k < 9; k += 3) for (let a = 0; a < 3; a++) { b[a] = Math.min(b[a], t[k + a]); b[a + 3] = Math.max(b[a + 3], t[k + a]); }
+      const what = `${v.id} ${state}: x [${b[0].toFixed(3)}, ${b[3].toFixed(3)}] z [${b[2].toFixed(3)}, ${b[5].toFixed(3)}] against ${f.length} x ${f.width}`;
+      assert.ok(b[0] >= -f.length / 2 - EPS && b[3] <= f.length / 2 + EPS, 'length: ' + what);
+      assert.ok(b[2] >= -f.width / 2 - EPS && b[5] <= f.width / 2 + EPS, 'width: ' + what);
+    }
+  }
+});
+
+test('footprint: the mirrors are the only thing of a whole model that leaves its width, and they sit on the doors above the collider', () => {
+  for (const v of FLEET) {
+    const out = whole(v.id), f = footprintOf(v.id), m = bodyTris(out).slice(bodyTris(out, false).length);
+    assert.equal(m.length, out.mirrorTris, v.id + ': the mirrors are the tail of the body');
+    assert.ok(m.length > 0 && m.length < 200, v.id + ': mirrors ' + m.length);
+    for (const t of m) for (let k = 0; k < 9; k += 3) assert.ok(t[k + 1] >= 0.5, v.id + ': a mirror vertex at the height ' + t[k + 1]);
+    assert.ok(f.width > 0);
+  }
+});
+
+test('the tarpaulin and the snow of the maps still go over the new body: a covered model builds, keeps its glass and its parts', () => {
+  for (const id of ['model3', 'cyber3', 'roadster08', 'modelY']) {
+    const a = vehicleGeometry(id, { state: 'parked', paint: vehicleOf(id).look.paints[0], tarp: 2 }), b = whole(id);
+    assert.ok(a.geometry.attributes.position.count > b.geometry.attributes.position.count, id + ': the cloth adds triangles');
+    assert.equal((a.glass ? a.glass.attributes.position.count : 0), (b.glass ? b.glass.attributes.position.count : 0), id + ': the glass is the same');
+    assert.deepEqual(a.parts, b.parts, id + ': the same parts');
+  }
+});
+
+test('the source of the fleet has no brand names in its strings (a plain scan of src/world/fleet)', () => {
+  const dir = fileURLToPath(new URL('../../src/world/fleet/', import.meta.url)), files = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) (e.isDirectory() ? walk(d + e.name + '/') : files.push(d + e.name)); };
+  walk(dir);
+  assert.ok(files.length >= 14);
+  for (const f of files) {
+    const src = fs.readFileSync(f, 'utf8');
+    for (const m of src.replace(/(from|import\()\s*'[^']*'/g, '').matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)) assert.ok(!/tesla|tsla|logo|emblem|number ?plate|licen[cs]e/i.test(m[2]), f + ': a string with a brand or a plate: ' + m[2]);
+  }
+});
