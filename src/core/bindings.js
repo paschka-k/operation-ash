@@ -30,3 +30,19 @@ export function assignBinding(bindings, action, slot, code) {
   else if (list.length < SLOTS_PER_ACTION) list.push(code);
   return out;
 }
+
+/** The key code of the digit key of weapon slot i (from 0): Digit1 to Digit9, then Digit0 for the tenth. */
+export function slotDigit(i) { return 'Digit' + ((i + 1) % 10); }
+
+/**
+ * The first key of each of the `count` weapon slot actions (slot1, slot2, ...), those that have one, and whether
+ * they are the plain row of digit keys 1 2 3 ... 9 0 (the controls screen then reads 1-0 instead of a list).
+ */
+export function slotRange(bindings, count) {
+  const codes = [];
+  for (let i = 0; i < count; i++) {
+    const c = (bindings['slot' + (i + 1)] || [])[0];
+    if (c) codes.push(c);
+  }
+  return { codes, digits: codes.every((c, i) => c === slotDigit(i)) };
+}

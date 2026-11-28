@@ -1,5 +1,5 @@
 // Wave 13 weapons: the six new rows, the minigun's spinning barrels, the weight of a weapon,
-// the flamer's short reach and burning, the sniper's one shot.
+// the flamer's short reach and burning, the sniper's one shot. Wave 16 adds the rocket launcher as the tenth.
 import { test, assert, near } from '../harness.mjs';
 import {
   WEAPON_SPECS, WEAPON_ORDER, PLAYER, ENEMY_TYPES, damageAtRange, effectiveSpread, fireInterval, moveSpeed, enemyParams,
@@ -10,12 +10,12 @@ import {
 } from '../../src/core/weapons.js';
 import { applyDamage } from '../../src/core/combat.js';
 
-const NEW = ['smg', 'carbine', 'sniper', 'lmg', 'minigun', 'flamer'];
+const NEW = ['smg', 'carbine', 'sniper', 'lmg', 'minigun', 'flamer', 'rocket'];
 const FRAME = 1000 / 60;
 
-test('the six new weapons follow the three old ones in slot order: slots 4 to 9', () => {
+test('the seven new weapons follow the three old ones in slot order: slots 4 to 10', () => {
   assert.deepEqual(WEAPON_ORDER.slice(3), NEW);
-  assert.equal(WEAPON_ORDER.length, 9, 'the keys 1 to 9 select a weapon each');
+  assert.equal(WEAPON_ORDER.length, 10, 'the keys 1 to 9 and 0 select a weapon each');
 });
 
 test('every row is complete and its numbers make sense', () => {
@@ -38,10 +38,10 @@ test('every row is complete and its numbers make sense', () => {
   }
 });
 
-test('the shop prices: the new weapons are for sale, the minigun costs most', () => {
+test('the shop prices: the new weapons are for sale, the minigun costs most of the guns and the rocket launcher more still', () => {
   for (const id of NEW) assert.ok(WEAPON_SPECS[id].price > 0, id);
   const p = (id) => WEAPON_SPECS[id].price;
-  assert.ok(p('smg') < p('carbine') && p('carbine') < p('sniper') && p('sniper') < p('lmg') && p('lmg') < p('flamer') && p('flamer') < p('minigun'));
+  assert.ok(p('smg') < p('carbine') && p('carbine') < p('sniper') && p('sniper') < p('lmg') && p('lmg') < p('flamer') && p('flamer') < p('minigun') && p('minigun') < p('rocket'));
 });
 
 test('roles: the smg is fast, weak and short; the second rifle hits harder and fires slower than the AR-7', () => {

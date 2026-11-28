@@ -6,14 +6,14 @@
 //           -> tracer, decal, damage, brass, camera recoil, noise
 
 import * as THREE from 'three';
-import { raycast, clamp, lerp } from '../core/collision.js';
+import { raycast, clamp, lerp, randomCone } from '../core/collision.js';
 import {
   createArsenal, resetArsenal, tryFire, beginReload, switchTo, tickWeapons, setStance, spreadDeg, totalAmmo,
   addAmmoAll, reloadProgress, specOf, giveWeapon, cycleWeapon, WEAPON_ORDER, START_WEAPONS,
   setTrigger, spinLevel, weaponMoveMul, takeGrenade,
 } from '../core/weapons.js';
 import { snapshotArsenal, restoreArsenal } from '../core/weapons.js';
-import { GRENADE, FLAME, igniteBurn, burnDamage, fireInterval } from '../core/rules.js';
+import { GRENADE, FLAME, ROCKET, igniteBurn, burnDamage, fireInterval } from '../core/rules.js';
 import { resolveShot, damageAtRange } from '../core/combat.js';
 import { recordShots } from '../core/waves.js';
 import { createViewmodel } from '../weapons/viewmodel.js';
@@ -37,6 +37,7 @@ export class Shooting {
     this.thrown = false;
     this.flaming = 0;         // seconds the flame stream keeps roaring after the last fuel tick
     this.lastShotAt = -1e9;   // game time (ms) of the last shot, for the minigun's buzz
+    this.reloadAt = 0;        // game time (ms) the launcher starts loading its next rocket by itself (0: not waiting)
     this.nozzle = new THREE.Vector3();
     this.f = new THREE.Vector3();
     this.r = new THREE.Vector3();
@@ -57,6 +58,7 @@ export class Shooting {
     this.throwT = 0;
     this.flaming = 0;
     this.lastShotAt = -1e9;
+    this.reloadAt = 0;
     this.view.endFlash();
   }
 
@@ -171,6 +173,12 @@ export class Shooting {
       }
     }
 
+    // the launcher loads its next rocket by itself a moment after the shot (the empty tube is seen first)
+    if (this.reloadAt && now >= this.reloadAt) {
+      this.reloadAt = 0;
+      if (spec.rocket && !w.mag && !a.reload && !a.switching) this.startReload();
+    }
+
     this.aimAtTarget(dt);
     this.updateThrow(dt);
     this.updateBurning(dt);
@@ -277,6 +285,7 @@ export class Shooting {
     const g = this.game, spec = r.spec, player = g.player, cam = g.gr.camera;
     this.lastShotAt = g.time * 1000;
     if (spec.flame) { this.fireFlame(r); return; }
+    if (spec.rocket) { this.fireRocket(r); return; }
     this.shotCount++;
     cam.updateMatrixWorld();
     const f = this.f.set(0, 0, -1).applyQuaternion(cam.quaternion);
@@ -335,6 +344,35 @@ export class Shooting {
     const adsMul = 1 - 0.4 * ease(this.ads);
     player.addRecoil(r.recoil.x * DEG * adsMul * rr(0.8, 1.25), (rnd() - 0.5) * 2 * r.recoil.y * DEG * adsMul);
     g.enemies.noise(player.pos.x, player.pos.z, spec.noise);
+  }
+
+  /**
+   * A shot of the rocket launcher (wave 16): the rocket leaves the tube at the muzzle and flies on to the point the
+   * crosshair was on (game/rockets.js); the blast is dealt where it goes off. Here are the launch itself, the kick,
+   * the cloud at the muzzle and the back blast out of the breech, and the noise bots hear.
+   */
+  fireRocket(r) {
+    const g = this.game, spec = r.spec, player = g.player, cam = g.gr.camera, now = g.time * 1000;
+    this.shotCount++;
+    cam.updateMatrixWorld();
+    const f = this.f.set(0, 0, -1).applyQuaternion(cam.quaternion);
+    const right = this.r.set(1, 0, 0).applyQuaternion(cam.quaternion);
+    const up = this.u.set(0, 1, 0).applyQuaternion(cam.quaternion);
+    const eye = { x: cam.position.x, y: cam.position.y, z: cam.position.z };
+    const dir = randomCone({ x: f.x, y: f.y, z: f.z }, r.spreadDeg, rnd);     // inside the cone the crosshair showed
+    // the mouth of the tube as the player sees it (the weapon is drawn by a camera of its own)
+    const m = this.view.muzzleInWorld(ROCKET.muzzleDepth, this.nozzle), muzzle = { x: m.x, y: m.y, z: m.z };
+    g.grenades.rockets.launch({ eye, dir, muzzle, scale: spec.damage / ROCKET.damage });
+    recordShots(g.director.core, 1, 0);
+    g.audio.rocketLaunch();
+    this.view.fire();
+    // the breech is at the camera: the gas comes out beside and below the eye, backwards
+    g.fx.rocketLaunch(muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z,
+      eye.x + f.x * 0.5 + right.x * 0.35 - up.x * 0.2, eye.y + f.y * 0.5 + right.y * 0.35 - up.y * 0.2, eye.z + f.z * 0.5 + right.z * 0.35 - up.z * 0.2);
+    const adsMul = 1 - 0.3 * ease(this.ads);
+    player.addRecoil(r.recoil.x * DEG * adsMul * rr(0.9, 1.15), (rnd() - 0.5) * 2 * r.recoil.y * DEG * adsMul);
+    g.enemies.noise(player.pos.x, player.pos.z, spec.noise);
+    if (spec.autoReloadMs) this.reloadAt = now + spec.autoReloadMs;
   }
 
   /**

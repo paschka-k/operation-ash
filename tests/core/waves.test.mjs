@@ -3,6 +3,7 @@ import {
   createGame, restart, tickGame, enemyKilled, damagePlayer, continueEndless, setPaused, recordShots, resultStats,
 } from '../../src/core/waves.js';
 import { leaveShop } from '../../src/core/waves.js';
+import { openingMap } from '../../src/core/maps.js';
 
 /** After a cleared wave: leave the shop and sit through the countdown (wave 12 replaced the 6 s break). */
 function nextWave(g, clock) {
@@ -200,20 +201,23 @@ test('result stats report accuracy, kills and time', () => {
   assert.equal(s.kills, 1); assert.equal(s.headshots, 1); assert.equal(s.maxWaves, 10);
 });
 
-// ---- wave 15: every wave has its own map
-test('the map follows the waves: the block first, the next map with "to battle", restart back to the block', () => {
+// ---- wave 15/16: every wave has its own map, drawn at random (the full set of rules: maps.test.mjs)
+test('the map follows the waves: the seed opens, the shop shows the draw, "to battle" takes it, restart opens again', () => {
   const g = createGame(1), clock = { now: 0 };
+  assert.equal(g.map, 'block', 'the menu stands on the block');
   restart(g, 0);
-  assert.equal(g.map, 'block');
+  const first = g.map;
+  assert.equal(first, openingMap(1));
   advance(g, 4.6, clock);
   playWave(g, clock);
   assert.equal(g.phase, 'shop');
-  assert.equal(g.map, 'block', 'the shop stands on the map of the wave just won');
-  assert.equal(g.shop.map, 'port');
+  assert.equal(g.map, first, 'the shop stands on the map of the wave just won');
+  assert.notEqual(g.shop.map, first, 'the next wave is on another map');
+  const next = g.shop.map;
   nextWave(g, clock);
   assert.equal(g.wave, 2);
-  assert.equal(g.map, 'port');
-  assert.equal(g.checkpoint.map, 'port');
+  assert.equal(g.map, next);
+  assert.equal(g.checkpoint.map, next);
   restart(g, clock.now);
-  assert.equal(g.map, 'block');
+  assert.equal(g.map, first, 'the same seed opens on the same map');
 });

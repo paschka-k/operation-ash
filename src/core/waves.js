@@ -8,21 +8,25 @@
 // }
 //
 // Time is kept by the caller in milliseconds (`now`). tickGame returns events
-// the game layer reacts to: waveStart, spawn, waveCleared, victory, dead.
+// the game layer reacts to: waveStart, spawn, waveCleared, victory, dead, lastEnemy (wave 16: the last bot of
+// the wave has been alone for 90 s and the maps mark him).
 // Wave N has 3 + 2 * (N - 1) bots, at most 12 fight at once, victory comes
 // after wave 10 and the game can go on in an endless mode.
 //
 // After a cleared wave the game waits in the 'shop' phase without a timer; leaveShop() starts a
 // short countdown to the next wave. At the start of every wave a checkpoint keeps what the player
 // had; after a death reviveAtCheckpoint() goes back to it and replays that wave.
+// Wave 16: the map of every wave is drawn at random (core/maps, the stream g.mapRng), wave 1 at restart() and
+// the next wave when the shop opens; and when the boss of a wave falls, bossFell() takes the rest of it down.
 
 import { createRng } from './math.js';
 import {
   PLAYER, MAX_WAVES, INTERMISSION_SECONDS, waveTier, waveCount, maxAlive, killScore, regenHealth, waveRoster,
-  bossForWave, RIDER_RULES,
+  bossForWave, RIDER_RULES, BOSS_FALL,
 } from './rules.js';
 import { ECONOMY, stageBreakdown, waveHpMult, absorbDamage } from './rules.js';
-import { defaultMapFor } from './maps.js';
+import { createMapRng, randomMap } from './maps.js';
+import { createLastEnemy, trackLastEnemy, resetLastEnemy } from './lastenemy.js';
 
 const INTRO_MS = 4500;
 
@@ -62,9 +66,11 @@ export function createGame(seed = 1) {
     waveHeadshots: 0,
     waveDamaged: false,
     stage: null,             // what the last cleared wave earned (stageBreakdown)
-    shop: null,              // the open shop visit: {wave, refilled, map}
+    shop: null,              // the open shop visit: {wave, refilled, map: next wave's map, drawn: what was drawn}
     checkpoint: null,        // what the player had at the start of the current wave
-    map: 'block',            // the map of the wave being fought (core/maps); a new game is on the block
+    map: 'block',            // the map of the wave being fought (core/maps); the menu stands on the block
+    mapRng: createMapRng(seed),   // the maps are drawn from a stream of their own: g.rng keeps the bots
+    lastEnemy: createLastEnemy(), // the last bot of a wave shows on the maps after 90 s (core/lastenemy)
   };
 }
 
@@ -75,6 +81,7 @@ export function restart(g, now = 0) {
   g.phase = 'intermission';
   g.intermissionUntil = now + INTRO_MS;
   g.player.lastDamageAt = now - PLAYER.regenDelay * 1000;
+  g.map = randomMap(g.mapRng, null);     // wave 1 is on a random map too (openingMap(seed) names it beforehand)
   saveCheckpoint(g, 1);
   return g;
 }
@@ -112,12 +119,14 @@ function payStage(g) {
 
 /**
  * The shop: a safe break without a timer. Health and armour are full again, the free refill is unused.
- * It offers the next map in order; chooseMap (core/maps) may change it from wave 6 on.
+ * The map of the next wave is drawn here, at random but never the one just fought, so the player sees where
+ * the next wave goes; shop.drawn keeps the draw, chooseMap (core/maps) may change shop.map from wave 6 on.
  */
 function openShop(g, now) {
   const p = g.player;
   g.phase = 'shop';
-  g.shop = { wave: g.wave, refilled: false, map: defaultMapFor(g.wave + 1, g.endless) };
+  const drawn = randomMap(g.mapRng, g.map);
+  g.shop = { wave: g.wave, refilled: false, map: drawn, drawn };
   p.health = p.maxHealth;
   p.armor = p.armorMax;
   p.lastDamageAt = now - PLAYER.regenDelay * 1000;
@@ -131,7 +140,7 @@ export function leaveShop(g, now) {
   if (g.phase !== 'shop') return false;
   g.phase = 'intermission';
   g.intermissionUntil = now + ECONOMY.countdownMs;
-  g.map = (g.shop && g.shop.map) || defaultMapFor(g.wave + 1, g.endless);
+  g.map = (g.shop && g.shop.map) || randomMap(g.mapRng, g.map);
   saveCheckpoint(g, g.wave + 1);
   return true;
 }
@@ -154,6 +163,7 @@ export function reviveAtCheckpoint(g, now) {
   g.streak = 0; g.streakUntil = 0;
   g.queue = []; g.alive = 0; g.waveTotal = 0; g.waveEnemiesLeft = 0;
   g.waveMoney = 0; g.waveHeadshots = 0; g.waveDamaged = false;
+  resetLastEnemy(g.lastEnemy);
   g.wave = cp.wave - 1;
   g.phase = 'intermission';
   g.prevPhase = 'intermission';
@@ -191,6 +201,7 @@ function startWave(g, n, events) {
   g.spawnT = 0.5;
   g.phase = 'wave';
   g.waveMoney = 0; g.waveHeadshots = 0; g.waveDamaged = false;
+  resetLastEnemy(g.lastEnemy);
   saveCheckpoint(g, n);
   events.push({ type: 'waveStart', wave: n, tier: g.tier, total: q.length, endless: g.endless });
 }
@@ -230,6 +241,10 @@ export function tickGame(g, dt, now) {
     }
   }
   g.waveEnemiesLeft = g.queue.length + g.alive;
+  // the last bot of the wave gives himself away after a while; anything but a fight resets the count
+  if (g.phase === 'wave') {
+    if (trackLastEnemy(g.lastEnemy, g.queue.length, g.alive, now).justRevealed) events.push({ type: 'lastEnemy' });
+  } else resetLastEnemy(g.lastEnemy);
   return events;
 }
 
@@ -237,17 +252,46 @@ export function tickGame(g, dt, now) {
 export function enemyKilled(g, { headshot = false, base = 100, source = 'player' } = {}, now = 0) {
   g.alive = Math.max(0, g.alive - 1);
   g.player.kills++;
-  if (headshot) g.player.headshots++;
-  g.streak++;
-  g.streakUntil = now + 8000;
-  g.bestStreak = Math.max(g.bestStreak, g.streak);
-  const points = killScore({ base, head: headshot, streak: g.streak, source });
+  // a bot that falls with his boss (wave 16) is no skill of the player: no headshot, the streak stands still
+  const withBoss = source === 'boss';
+  const head = headshot && !withBoss;
+  if (head) g.player.headshots++;
+  if (!withBoss) {
+    g.streak++;
+    g.streakUntil = now + 8000;
+    g.bestStreak = Math.max(g.bestStreak, g.streak);
+  }
+  const points = killScore({ base, head, streak: g.streak, source });
   g.score += points;
   g.money += points;           // a kill pays as much money as it gives points
   g.waveMoney += points;
-  if (headshot) g.waveHeadshots++;
+  if (head) g.waveHeadshots++;
   g.waveEnemiesLeft = g.queue.length + g.alive;
   return { points, streak: g.streak };
+}
+
+/**
+ * Seconds after the boss's fall at which each of `n` bots in play falls, ascending: a ladder of BOSS_FALL.maxStep
+ * seconds, tightened so that all of them are down within BOSS_FALL.ladderSecs.
+ */
+export function bossFallDelays(n) {
+  const step = Math.min(BOSS_FALL.maxStep, BOSS_FALL.ladderSecs / Math.max(1, n));
+  return Array.from({ length: Math.max(0, n) }, (_, i) => step * (i + 1));
+}
+
+/**
+ * The boss of the wave fell (call it after enemyKilled for him): the rest of the wave falls with him. Nobody
+ * else comes in, the queue is emptied. Returns what the game layer has to do: {finish, dropped, delays}: how
+ * many bots in play must still fall, how many still queued were dropped, and when each of the `finish` falls
+ * (seconds after now). The layer lets each fall by the ordinary way (enemyKilled with source 'boss'), after
+ * which the wave ends as always. Outside a fight nothing happens.
+ */
+export function bossFell(g) {
+  if (g.phase !== 'wave') return { finish: 0, dropped: 0, delays: [] };
+  const dropped = g.queue.length;
+  g.queue = [];
+  g.waveEnemiesLeft = g.alive;
+  return { finish: g.alive, dropped, delays: bossFallDelays(g.alive) };
 }
 
 /**
@@ -263,7 +307,7 @@ export function damagePlayer(g, amount, now) {
   if (g.phase === 'wave' && amount > 0) g.waveDamaged = true;
   p.health = Math.max(0, p.health - split.health);
   p.lastDamageAt = now;
-  if (p.health <= 0 && g.phase !== 'menu') { g.phase = 'dead'; g.deaths++; }
+  if (p.health <= 0 && g.phase !== 'menu') { g.phase = 'dead'; g.deaths++; resetLastEnemy(g.lastEnemy); }
   return { health: p.health, dead: p.health <= 0 };
 }
 

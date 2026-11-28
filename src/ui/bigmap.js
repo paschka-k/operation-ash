@@ -25,6 +25,25 @@ export function mapImageOf(g) {
   return v && v.image && g.world && v.mapId === g.world.mapId ? v.image : null;
 }
 
+/**
+ * The mark of the last enemy of a wave (wave 16) at x, y of a map canvas: a red dot with a steady ring and a
+ * second ring that grows and fades, over and over. It is drawn whatever the setting for enemies on the maps
+ * says. `time` is seconds of play (the pulse), `size` scales the mark (the radar draws it smaller).
+ */
+export function drawLastEnemyMark(ctx, x, y, time, size = 1) {
+  const pulse = (time * 1.4) % 1;
+  ctx.save();
+  ctx.lineWidth = 3.5 * size; ctx.strokeStyle = 'rgba(8,10,12,0.75)';              // dark edge: reads on any ground
+  ctx.beginPath(); ctx.arc(x, y, 9 * size, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 2 * size; ctx.strokeStyle = 'rgba(255,72,56,0.98)';
+  ctx.beginPath(); ctx.arc(x, y, 9 * size, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 2 * size; ctx.strokeStyle = `rgba(255,140,110,${((1 - pulse) * 0.9).toFixed(3)})`;
+  ctx.beginPath(); ctx.arc(x, y, (9 + pulse * 15) * size, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,60,50,1)'; ctx.strokeStyle = 'rgba(255,235,225,0.95)'; ctx.lineWidth = 1.5 * size;
+  ctx.beginPath(); ctx.arc(x, y, 4.5 * size, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
 const fill = (str, vars) => { let r = str; for (const k of Object.keys(vars)) r = r.split('{' + k + '}').join(String(vars[k])); return r; };
 
 export class BigMap {
@@ -152,6 +171,10 @@ export class BigMap {
       ctx.fillStyle = `rgba(255, 60, 50, ${a.toFixed(3)})`;
       ctx.beginPath(); ctx.arc(X(e.pos.x), Y(e.pos.z), 5, 0, Math.PI * 2); ctx.fill();
     }
+    // the last enemy of the wave, after 90 s alone: marked whatever the setting says, on foot or on a vehicle
+    const last = g.director.lastEnemy();
+    this.lastMarked = !!last;   // tests read it
+    if (last) drawLastEnemyMark(ctx, X(last.pos.x), Y(last.pos.z), g.time, 1.25);
 
     // the player: view cone and arrow. Forward is (-sin yaw, -cos yaw) in x, z, and z grows downwards here.
     const p = g.player, cx = X(p.pos.x), cy = Y(p.pos.z);

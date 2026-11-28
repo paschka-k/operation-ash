@@ -9,12 +9,16 @@
 //
 // An enemy's grenade flies and blows up like the player's, but its blast reaches only the player, the
 // crates and the barrels (and what those barrels set off): no bot, no vehicle, no kill for anyone.
+//
+// Wave 16: the rockets of the player's launcher (game/rockets.js) are kept here too, as g.grenades.rockets,
+// updated and cleared with the grenades: both are thrown or fired and must not outlive their wave.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { InstancePool, placement } from '../world/pool.js';
 import { launchGrenade, launchGrenadeAt, stepGrenade, grenadeDue } from '../core/grenade.js';
 import { GRENADE } from '../core/rules.js';
+import { createRockets } from './rockets.js';
 
 const rnd = Math.random;
 
@@ -55,6 +59,7 @@ export class Grenades {
     });
     this.pool.group.name = 'grenades';
     game.gr.scene.add(this.pool.group);
+    this.rockets = createRockets(game);
   }
 
   /** Throw a grenade from the player's eye along the view. Returns the grenade. */
@@ -97,6 +102,7 @@ export class Grenades {
 
   update(dt) {
     const g = this.game, now = g.time * 1000, colliders = g.world.colliders;
+    this.rockets.update(dt);
     for (let i = this.list.length - 1; i >= 0; i--) {
       const n = this.list[i];
       for (const ev of stepGrenade(n, dt, colliders)) {
@@ -156,6 +162,7 @@ export class Grenades {
   clear() {
     this.list.length = 0;
     this.pool.clear();
+    this.rockets.clear();
   }
 }
 

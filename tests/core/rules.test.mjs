@@ -30,7 +30,7 @@ test('weapon table matches the spec', () => {
   assert.deepEqual([r.damage, r.rpm, r.auto, r.mag, r.reserve, r.reloadMs], [22, 700, true, 30, 180, 2300]);
   assert.deepEqual([s.damage, s.pellets, s.rpm, s.auto, s.mag, s.reserve, s.reloadMs, s.perShell], [13, 8, 75, false, 6, 36, 2800, true]);
   assert.deepEqual([r.spreadBase, r.spreadMax], [0.4, 3.5]);
-  assert.deepEqual(WEAPON_ORDER, ['pistol', 'rifle', 'shotgun', 'smg', 'carbine', 'sniper', 'lmg', 'minigun', 'flamer']);
+  assert.deepEqual(WEAPON_ORDER, ['pistol', 'rifle', 'shotgun', 'smg', 'carbine', 'sniper', 'lmg', 'minigun', 'flamer', 'rocket']);
   assert.ok(ZONE_MULT.head === 2.5);
 });
 test('spread: aiming narrows it, moving and jumping widen it, bloom is capped at the maximum', () => {

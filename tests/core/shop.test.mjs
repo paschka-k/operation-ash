@@ -212,9 +212,9 @@ test('shopOffers lists armour, grenades, refill and what each purchase would do'
 // ---- wave 15: the map of the next wave in the shop
 import { MAP_IDS, chooseMap } from '../../src/core/maps.js';
 
-test('shop: before wave 6 it names the next map in order without a choice', () => {
+test('shop: before wave 6 it names the map that was drawn for the next wave, without a choice', () => {
   const { g, a } = inShop();
-  g.wave = 4; g.shop = { wave: 4, refilled: false, map: 'railyard' };   // wave 5 is map 5
+  g.wave = 4; g.shop = { wave: 4, refilled: false, map: 'railyard', drawn: 'railyard' };
   const m = shopOffers(g, a).maps;
   assert.equal(m.open, false);
   assert.equal(m.next, 'railyard');
@@ -225,9 +225,9 @@ test('shop: before wave 6 it names the next map in order without a choice', () =
   assert.deepEqual(m.choices.filter((c) => c.default).map((c) => c.id), ['railyard']);
 });
 
-test('shop: from wave 6 the ten maps are a choice, the picked one selected, the one in order marked', () => {
+test('shop: from wave 6 the ten maps are a choice, the picked one selected, the one that was drawn marked', () => {
   const { g, a } = inShop();
-  g.wave = 5; g.shop = { wave: 5, refilled: false, map: 'airfield' };
+  g.wave = 5; g.shop = { wave: 5, refilled: false, map: 'airfield', drawn: 'airfield' };
   assert.equal(shopOffers(g, a).maps.open, true);
   assert.deepEqual(chooseMap(g, 'desert'), { ok: true });
   const m = shopOffers(g, a).maps;

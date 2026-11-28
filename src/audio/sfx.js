@@ -230,6 +230,7 @@ export class AudioSys {
     if (kind === 'shotgun') { this._shotgun(pos); return; }
     if (GUN13[kind]) { this._gun13(GUN13[kind], pos); return; }
     if (kind === 'minigun' || kind === 'flamer') return;     // continuous sounds: weaponLoops()
+    if (kind === 'rocket') { this.rocketLaunch(); return; }
     const rifle = kind === 'rifle' || kind === 'enemy';
     const far = pos ? Math.hypot(pos.x - this.game.gr.camera.position.x, pos.z - this.game.gr.camera.position.z) : 0;
     const dest = this._bus(pos, pos ? 0.45 : 0.3);
@@ -301,6 +302,61 @@ export class AudioSys {
     return { whine, whine2, whineGain, buzzGain, flameGain };
   }
 
+  // ---- wave 16: the rocket launcher
+  /** The launch: a sharp bang out of the tube, a low thump, and a rising and falling hiss, the "voo-oosh" of the motor. */
+  rocketLaunch() {
+    if (!this.ready) return;
+    const dest = this._bus(null, 0.55);
+    this._noise(dest, { dur: 0.12, type: 'bandpass', f: 2400, f2: 600, q: 0.6, gain: 0.9, rate: 1.1 });
+    this._tone(dest, { dur: 0.42, type: 'sine', f: 120, f2: 34, gain: 1.1 });
+    this._noise(dest, { t: 0.02, dur: 0.85, type: 'bandpass', f: 500, f2: 2600, q: 0.9, gain: 0.85, attack: 0.16, rate: 1.0 });
+    this._noise(dest, { t: 0.05, dur: 0.9, type: 'lowpass', f: 420, f2: 110, q: 0.7, gain: 0.9, attack: 0.03, rate: 0.6 });
+    this._noise(dest, { t: 0.1, dur: 0.5, type: 'highpass', f: 4200, q: 0.5, gain: 0.14, attack: 0.1 });
+  }
+
+  /**
+   * The hiss of a rocket in flight, one voice for the nearest one: pass its place every frame while it flies and
+   * null when none does (and for a menu: the voice is quiet then). Spatial, so it comes by and goes.
+   */
+  rocketHiss(pos) {
+    if (!this.ready || (!pos && !this._hiss)) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    if (!this._hiss) {
+      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true; src.playbackRate.value = 0.85;
+      const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 1500; band.Q.value = 0.6;
+      const src2 = ctx.createBufferSource(); src2.buffer = this.noise; src2.loop = true; src2.playbackRate.value = 0.5;
+      const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 320; low.Q.value = 0.7;
+      const body = ctx.createGain(); body.gain.value = 1.2;
+      const gain = ctx.createGain(); gain.gain.value = 0;
+      const panner = ctx.createPanner();
+      panner.panningModel = 'equalpower'; panner.distanceModel = 'inverse'; panner.refDistance = 6; panner.rolloffFactor = 1.15; panner.maxDistance = 200;
+      src.connect(band); band.connect(gain); src2.connect(low); low.connect(body); body.connect(gain);
+      gain.connect(panner); panner.connect(this.master);
+      src.start(); src2.start();
+      this._hiss = { gain, panner };
+    }
+    const H = this._hiss;
+    if (pos) {
+      if (H.panner.positionX) {
+        H.panner.positionX.setTargetAtTime(pos.x, t, 0.02); H.panner.positionY.setTargetAtTime(pos.y, t, 0.02); H.panner.positionZ.setTargetAtTime(pos.z, t, 0.02);
+      } else H.panner.setPosition(pos.x, pos.y, pos.z);
+      H.gain.gain.setTargetAtTime(0.5, t, 0.05);
+    } else H.gain.gain.setTargetAtTime(0, t, 0.06);
+  }
+
+  /** A rocket's blast: the barrel's, but lower and longer, with a hard crack on top and rubble coming down after it. */
+  rocketExplosion(x, y, z) {
+    if (!this.ready) return;
+    const dest = this._bus({ x, y, z }, 1.0);
+    this._noise(dest, { dur: 2.6, type: 'lowpass', f: 700, f2: 40, q: 0.8, gain: 2.0, attack: 0.01, rate: 0.45 });
+    this._tone(dest, { dur: 1.5, type: 'sine', f: 52, f2: 17, gain: 1.9 });
+    this._tone(dest, { dur: 0.5, type: 'sine', f: 112, f2: 38, gain: 1.2 });
+    this._noise(dest, { dur: 0.3, type: 'bandpass', f: 2000, f2: 500, q: 0.6, gain: 1.0 });
+    this._noise(dest, { t: 0.1, dur: 0.7, type: 'highpass', f: 2500, q: 0.5, gain: 0.3 });
+    for (let i = 0; i < 7; i++) this._noise(dest, { t: 0.25 + i * 0.11 + rnd() * 0.08, dur: 0.06, type: 'bandpass', f: rr(700, 2400), q: 2, gain: 0.25 });
+    this._noise(dest, { t: 0.4, dur: 1.4, type: 'lowpass', f: 500, f2: 60, q: 0.6, gain: 0.5, attack: 0.15, rate: 0.5 });
+  }
+
   /** The sniper's bolt worked after a shot: lift, pull, push, lock. */
   bolt() {
     if (!this.ready) return;
@@ -362,6 +418,16 @@ export class AudioSys {
   reload(kind, duration) {
     if (!this.ready) return;
     const dest = this._bus(null, 0.08);
+    if (kind === 'rocket') {
+      // the breech opened, a rocket slid in with a scrape and a heavy knock, the latch closed
+      this._noise(dest, { t: duration * 0.1, dur: 0.05, type: 'bandpass', f: 1800, q: 3, gain: 0.45 });
+      this._noise(dest, { t: duration * 0.45, dur: 0.4, type: 'bandpass', f: 900, f2: 380, q: 1.2, gain: 0.35, attack: 0.08 });
+      this._tone(dest, { t: duration * 0.78, dur: 0.12, type: 'sine', f: 170, f2: 70, gain: 0.5 });
+      this._noise(dest, { t: duration * 0.78, dur: 0.07, type: 'bandpass', f: 1300, q: 1.6, gain: 0.6 });
+      this._noise(dest, { t: duration * 0.9, dur: 0.05, type: 'bandpass', f: 2600, q: 4, gain: 0.5 });
+      this._tone(dest, { t: duration * 0.9, dur: 0.07, type: 'sine', f: 130, f2: 80, gain: 0.3 });
+      return;
+    }
     const k = kind === 'rifle' ? 1 : 0;
     this._noise(dest, { t: duration * 0.3, dur: 0.05, type: 'bandpass', f: 2600, q: 4, gain: 0.45 });
     this._tone(dest, { t: duration * 0.3, dur: 0.05, type: 'square', f: 900, f2: 500, gain: 0.05 });
@@ -727,6 +793,7 @@ export class AudioSys {
     const cam = this.game.gr.camera;
     this.setListener(cam.position, cam.getWorldDirection(this._fwd || (this._fwd = cam.position.clone())));
     if (this._loops && this.game.state !== 'playing') this.weaponLoops(0, false, false);   // a menu or a death screen silences them
+    if (this._hiss && this.game.state !== 'playing') this.rocketHiss(null);
     if (this.engines.size || this._channels) this._mixEngines();
     // distant fighting and rumbles
     this.ambTimer -= dt;

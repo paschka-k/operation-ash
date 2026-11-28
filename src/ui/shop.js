@@ -4,6 +4,11 @@
 // sends the clicks there. The shop is a screen ('shop', added with hud.addScreen); the inventory is
 // an overlay inside the HUD that the 'inventory' action (I) opens and closes during play without
 // pausing. Every clickable thing is a <button class="btn"> so keyboard and gamepad focus reach it.
+//
+// Wave 16: the shop fits the window. The map cards are two rows of five, the weapons and the armour and the
+// grenades are one grid of tiles (an owned weapon shows its slot key and its ammunition on its tile), the free
+// refill is the button in the footer. The sizes are all in styles.css ("wave 16: screens"): em of one font size
+// that follows the window, so the same layout shrinks to 1024 x 576; a smaller window scrolls the middle part.
 
 import { t, getLang } from '../config.js';
 import { shopOffers, buyWeapon, buyUpgrade, buyGrenade, buyArmor, refillAmmo } from '../core/shop.js';
@@ -27,6 +32,8 @@ function tf(key, vars) {
 const locale = () => (getLang() === 'en' ? 'en-US' : 'ru-RU');
 const num = (x, digits = 1) => Number(x).toLocaleString(locale(), { maximumFractionDigits: digits });
 export const fmtMoney = (n) => tf('moneyFmt', { n: Math.round(n).toLocaleString(locale()) });
+/** The key of a weapon's slot as the player presses it: slots 1-9 are the digits, the tenth is the 0 key. */
+export const slotKey = (id) => String((WEAPON_ORDER.indexOf(id) + 1) % 10);
 const weaponName = (id) => { const s = WEAPON_SPECS[id]; return esc(t(s && s.nameKey ? s.nameKey : id)); };
 
 export class Shop {
@@ -41,32 +48,40 @@ export class Shop {
     this.root = this.hud.addScreen('shop', `
       <div class="panel shop">
         <div class="shop-top">
-          <div>
+          <div class="shop-title">
             <div class="logo small" data-t="shop"></div>
             <div class="shop-sub" id="shop-sub"></div>
           </div>
           <div class="shop-wallet"><span data-t="money"></span><b id="shop-money"></b></div>
+          <div class="shop-earn" id="shop-earn"></div>
         </div>
-        <div class="shop-earn" id="shop-earn"></div>
-        <div class="shop-maps" id="shop-maps"></div>
-        <div class="shop-cols">
-          <section class="shop-col">
-            <div class="shop-h" data-t="shopWeapons"></div>
-            <div class="shop-list" id="shop-weapons"></div>
-          </section>
-          <section class="shop-col">
-            <div class="shop-h" data-t="shopGear"></div>
-            <div class="shop-list" id="shop-gear"></div>
-            <div class="shop-h" data-t="shopCarry"></div>
-            <div class="inv-list" id="shop-inv"></div>
+        <div class="shop-body">
+          <div class="shop-maps" id="shop-maps"></div>
+          <section class="shop-items">
+            <div class="shop-h"><span data-t="shopWeapons"></span> · <span data-t="shopGear"></span></div>
+            <div class="shop-grid" id="shop-items"></div>
           </section>
         </div>
         <div class="shop-foot">
+          <button class="btn" id="btn-shop-refill" data-act="refill" data-key="refill"></button>
           <div class="shop-msg" id="shop-msg"></div>
           <button class="btn primary" id="btn-shop-go"></button>
         </div>
       </div>`, 'shop-screen');
     this.root.addEventListener('click', (e) => this.onClick(e));
+    // The map cards show their theme line in the header on hover and focus (the cards themselves only name the map)
+    this.root.addEventListener('mouseover', (e) => this.showTheme(e.target));
+    this.root.addEventListener('focusin', (e) => this.showTheme(e.target));
+    this.root.addEventListener('mouseleave', () => this.showTheme(null));
+    // The schemes are drawn at the size of their cards: a resized window (a turned phone) draws them again
+    window.addEventListener('resize', () => {
+      if (this.resizeRaf || this.hud.screen !== 'shop') return;
+      this.resizeRaf = requestAnimationFrame(() => {
+        this.resizeRaf = 0;
+        const box = this.q('shop-maps');
+        if (box && this.hud.screen === 'shop') fillThumbs(box);
+      });
+    });
     // A held Enter repeats the activation of the focused button: every purchase needs a new press.
     this.root.addEventListener('keydown', (e) => {
       if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
@@ -161,6 +176,7 @@ export class Shop {
       parts.push(`${t(label)} ${a}` + (b !== null && b !== a ? ` → <em>${b}</em>` : ''));
     };
     add('statDamage', (s) => (Number.isFinite(s.damage) ? num(s.damage) + (s.pellets > 1 ? '×' + s.pellets : '') : null));
+    add('statRadius', (s) => (Number.isFinite(s.radius) ? tf('metres', { n: num(s.radius) }) : null));   // only the launcher's blast has one
     add(now.flame ? 'statFuel' : 'statMag', (s) => (Number.isFinite(s.mag) ? String(s.mag) : null)); // a flamer's magazine is its tank
     add('statReload', (s) => (Number.isFinite(s.reloadMs) ? tf('secs', { n: num(s.reloadMs / 1000) }) : null));
     return parts.join(' · ');
@@ -179,44 +195,57 @@ export class Shop {
     const s = o.stage;
     const earn = (key, v, cls = '') => `<div class="${cls}${v ? '' : ' zero'}"><span>${t(key)}</span><b>${v ? '+' : ''}${fmtMoney(v)}</b></div>`;
     this.q('shop-earn').innerHTML = s ? `
-      <div class="shop-h">${t('shopEarned')}</div>
       <div class="earn-grid">
+        <span class="earn-h">${t('shopEarned')}</span>
         ${earn('earnKills', s.kills)}${earn('earnReward', s.reward)}${earn('earnHeads', s.headshots)}${earn('earnFlawless', s.flawless)}
         ${earn('earnTotal', s.total, 'total')}
       </div>` : '';
 
-    this.q('shop-weapons').innerHTML = o.weapons.map((w) => {
+    // One tile per weapon and per piece of gear: name (and level) on top, numbers under it, the button at the bottom.
+    // An owned weapon also shows its slot and its ammunition here (what the "carried" list used to say).
+    const tile = ({ cls = '', head = '', info = '', ammo = '', act }) => `
+        <div class="shop-item${cls}">
+          ${head ? `<div class="si-name">${head}</div>` : ''}
+          ${info ? `<div class="si-info">${info}</div>` : ''}
+          <div class="si-act">${ammo}${act}</div>
+        </div>`;
+    // one grid for both, so that the pad's up and down walk the tiles as they stand on the screen
+    const weaponTiles = o.weapons.map((w) => {
       if (!w.owned && !w.forSale) return '';
+      const own = w.owned ? a.weapons[w.id] : null;
       const level = w.owned ? `<span class="si-lv">${tf('levelShort', { n: w.level, m: w.maxLevel })}</span>` : '';
+      const slot = `<i class="si-slot">${slotKey(w.id)}</i>`;
+      const ammo = own && Number.isFinite(w.now.mag) ? `<span class="si-ammo"><i></i>${own.mag}/${w.now.mag} · ${own.reserve}</span>` : '';
       let action;
       if (!w.owned) action = `<button class="btn${w.canBuy ? '' : ' poor'}" data-act="buy" data-id="${w.id}" data-key="w:${w.id}"${w.canBuy ? '' : ' disabled'}>${tf('buyFor', { p: fmtMoney(w.price) })}</button>`;
       else if (w.next) action = `<button class="btn${w.canUpgrade ? '' : ' poor'}" data-act="up" data-id="${w.id}" data-key="w:${w.id}"${w.canUpgrade ? '' : ' disabled'}>${tf('upgradeFor', { p: fmtMoney(w.upgradeCost) })}</button>`;
       else action = `<div class="si-max">${t('maxed')}</div>`;
-      return `
-        <div class="shop-item${w.owned ? ' owned' : ''}">
-          <div class="si-text"><div class="si-name">${weaponName(w.id)} ${level}</div>
-          <div class="si-info">${this.statLine(w.now, w.owned ? w.next : null)}</div></div>
-          ${action}
-        </div>`;
+      return tile({
+        cls: w.owned ? ' owned' : '', head: `${slot}${weaponName(w.id)} ${level}`,
+        info: this.statLine(w.now, w.owned ? w.next : null), ammo, act: action,
+      });
     }).join('');
 
     const gr = o.grenade, ar = o.armor, rf = o.refill;
     const armorNow = ar.level > 0 ? `${Math.round(ar.points)} / ${ar.max} · ${tf('levelShort', { n: ar.level, m: ar.maxLevel })}` : t('armorNone');
-    this.q('shop-gear').innerHTML = `
-      <div class="shop-item">
-        <div class="si-text"><div class="si-name">${t('armor')} <span class="si-lv">${armorNow}</span></div>
-        <div class="si-info">${tf('armorInfo', { p: Math.round(ar.absorb * 100) })}</div></div>
-        ${ar.nextPoints ? `<button class="btn${ar.canBuy ? '' : ' poor'}" data-act="armor" data-key="armor"${ar.canBuy ? '' : ' disabled'}>${tf('armorBuy', { n: ar.nextPoints, p: fmtMoney(ar.price) })}</button>` : `<div class="si-max">${t('maxed')}</div>`}
-      </div>
-      <div class="shop-item">
-        <div class="si-text"><div class="si-name">${t('grenades')} <span class="si-lv">${gr.count} / ${gr.max}</span></div></div>
-        ${gr.count < gr.max ? `<button class="btn${gr.canBuy ? '' : ' poor'}" data-act="grenade" data-key="grenade"${gr.canBuy ? '' : ' disabled'}>${tf('grenadeBuy', { p: fmtMoney(gr.price) })}</button>` : `<div class="si-max">${t('maxed')}</div>`}
-      </div>
-      <div class="shop-item">
-        <button class="btn" data-act="refill" data-key="refill"${rf.canUse ? '' : ' disabled'}>${rf.used ? t('refillUsed') : t('refill')}</button>
-      </div>`;
+    const gearTiles =
+      tile({
+        cls: ' gear', head: `${t('armor')} <span class="si-lv">${armorNow}</span>`,
+        info: esc(tf('armorInfo', { p: Math.round(ar.absorb * 100) })),
+        act: ar.nextPoints ? `<button class="btn${ar.canBuy ? '' : ' poor'}" data-act="armor" data-key="armor"${ar.canBuy ? '' : ' disabled'}>${tf('armorBuy', { n: ar.nextPoints, p: fmtMoney(ar.price) })}</button>` : `<div class="si-max">${t('maxed')}</div>`,
+      })
+      // ten weapons, the armour and the grenades are twelve tiles, three rows of four; the free refill is the button
+      // in the footer, beside the battle button (every button of a row of tiles stands at the same height for the pad)
+      + tile({
+        cls: ' gear', head: `${t('grenades')} <span class="si-lv">${gr.count} / ${gr.max}</span>`,
+        act: gr.count < gr.max ? `<button class="btn${gr.canBuy ? '' : ' poor'}" data-act="grenade" data-key="grenade"${gr.canBuy ? '' : ' disabled'}>${tf('grenadeBuy', { p: fmtMoney(gr.price) })}</button>` : `<div class="si-max">${t('maxed')}</div>`,
+      });
+    const refill = this.q('btn-shop-refill');
+    refill.textContent = rf.used ? t('refillUsed') : t('refill');
+    refill.disabled = !rf.canUse;
 
-    this.q('shop-inv').innerHTML = this.carryHtml(false);
+    this.q('shop-items').innerHTML = weaponTiles + gearTiles;
+
     this.renderMaps(o);
     this.q('btn-shop-go').textContent = tf('toBattleMap', { n: core.wave + 1, name: t('map_' + o.maps.next) });
 
@@ -235,8 +264,10 @@ export class Shop {
   }
 
   /**
-   * The map of the next wave (wave 15). Before the choice opens: one line naming the map that comes in order.
-   * From the shop after wave 5 on: a card for every map (its scheme, name, theme), the chosen one marked.
+   * The map of the next wave (wave 15). Before the choice opens: one line naming the map that comes next.
+   * From the shop after wave 5 on: a compact card for every map (its scheme, number, name), the chosen one
+   * marked. The cards only name the map (they would not fit ten of them in two rows otherwise); its theme
+   * line is in the header, for the chosen card, or for the card under the pointer or the focus (showTheme).
    */
   renderMaps(o) {
     const box = this.q('shop-maps'), mp = o.maps;
@@ -248,17 +279,27 @@ export class Shop {
       return;
     }
     box.className = 'shop-maps open';
-    box.innerHTML = `<div class="shop-h">${esc(t('mapChooseH'))} <span class="sm-hint">${esc(tf('mapChooseHint', { n: wave }))}</span></div>`
+    box.innerHTML = `<div class="shop-h sm-head"><span>${esc(t('mapChooseH'))}</span><span class="sm-hint">${esc(tf('mapChooseHint', { n: wave }))}</span><span class="sm-detail" id="sm-detail"></span></div>`
       + `<div class="map-grid" role="group" aria-label="${esc(t('mapChooseH'))}">`
       + mp.choices.map((c) => `
-        <button class="btn map-card${c.selected ? ' selected' : ''}" data-act="map" data-id="${c.id}" data-key="map:${c.id}" aria-pressed="${c.selected}">
-          <canvas class="map-thumb" data-thumb="${c.id}" data-css="120" width="120" height="120"></canvas>
-          <span class="mc-name"><i>${c.order}</i>${esc(t(c.nameKey))}</span>
-          <span class="mc-theme">${esc(t(c.themeKey))}</span>
-          <span class="mc-tags">${c.default ? `<em>${esc(t('mapDefault'))}</em>` : ''}${c.selected ? `<b>${esc(t('mapSelected'))}</b>` : ''}</span>
+        <button class="btn map-card${c.selected ? ' selected' : ''}" data-act="map" data-id="${c.id}" data-key="map:${c.id}" data-theme="${esc(t(c.themeKey))}" title="${esc(t(c.themeKey))}" aria-pressed="${c.selected}">
+          <canvas class="map-thumb" data-thumb="${c.id}" data-css="56" width="56" height="56"></canvas>
+          <span class="mc-text">
+            <span class="mc-name"><i>${c.order}</i>${esc(t(c.nameKey))}</span>
+            <span class="mc-tags">${c.default ? `<em>${esc(t('mapDefault'))}</em>` : ''}${c.selected ? `<b>${esc(t('mapSelected'))}</b>` : ''}</span>
+          </span>
         </button>`).join('')
       + '</div>';
+    this.showTheme(null);
     fillThumbs(box);
+  }
+
+  /** The theme line of a map in the header of the map section: the card `target` is in, or the chosen card's. */
+  showTheme(target) {
+    const out = document.getElementById('sm-detail');
+    if (!out) return;
+    const card = (target && target.closest && target.closest('.map-card')) || this.root.querySelector('.map-card.selected');
+    out.textContent = card ? card.dataset.theme : '';
   }
 
   // ------------------------------------------------------------- inventory
@@ -269,7 +310,7 @@ export class Shop {
     const armor = p.armorLevel > 0
       ? `${Math.round(p.armor)} / ${p.armorMax} · ${tf('levelShort', { n: p.armorLevel, m: ARMOR.points.length - 1 })}` : t('armorNone');
     const weapons = a.owned.map((id) => {
-      const w = a.weapons[id], spec = specOf(a, id), slot = WEAPON_ORDER.indexOf(id) + 1;
+      const w = a.weapons[id], spec = specOf(a, id), slot = slotKey(id);
       return `<div class="inv-w${id === a.current ? ' cur' : ''}"><span class="inv-slot">${slot}</span>`
         + `<span class="inv-name">${weaponName(id)}</span><span class="inv-lv">${tf('levelShort', { n: weaponLevel(a, id), m: UPGRADE.maxLevel })}</span>`
         + `<b class="inv-ammo">${w.mag}/${spec.mag} · ${w.reserve}</b></div>`;

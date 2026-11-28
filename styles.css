@@ -10,7 +10,8 @@
 
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: var(--font); color: var(--ink); user-select: none; -webkit-user-select: none; }
 canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; cursor: crosshair; }
-#ui { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+/* 100dvh follows the phone's address bar; the vh line is for browsers that do not know dvh */
+#ui { position: fixed; top: 0; left: 0; right: 0; height: 100vh; height: 100dvh; pointer-events: none; overflow: hidden; }
 .hidden { display: none !important; }
 
 /* ------------------------------------------------------------ HUD */
@@ -19,18 +20,18 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .hud.lowhp::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 160px 40px rgba(180, 10, 10, 0.5); animation: pulse 1.1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 
-.wavebox { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); text-align: center; letter-spacing: 0.14em; }
+.wavebox { position: absolute; top: max(22px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); text-align: center; letter-spacing: 0.14em; }
 .wave-title { font-size: 22px; font-weight: 700; color: var(--ink); }
 .wave-sub { font-size: 15px; color: var(--accent-2); margin-top: 2px; letter-spacing: 0.1em; }
 .wave-break { font-size: 14px; color: var(--muted); margin-top: 4px; min-height: 16px; }
 
-.scorebox { position: absolute; top: 22px; right: 28px; text-align: right; }
+.scorebox { position: absolute; top: max(22px, env(safe-area-inset-top)); right: max(28px, env(safe-area-inset-right)); text-align: right; }
 .score-label { font-size: 12px; letter-spacing: 0.2em; color: var(--muted); text-transform: uppercase; }
 .score-val { font-size: 34px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .fps { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
 /* the kill feed starts below the score, the money and the FPS counter */
-.killfeed { position: absolute; top: 124px; right: 28px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.killfeed { position: absolute; top: 124px; right: max(28px, env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
 .feed-line { display: flex; gap: 12px; align-items: baseline; padding: 4px 10px; background: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.55)); border-right: 3px solid var(--accent); animation: feedin 0.25s ease-out, feedout 0.5s ease-in 3.7s forwards; font-size: 15px; letter-spacing: 0.04em; }
 .feed-line.head { border-right-color: var(--danger); }
 .feed-name { color: var(--ink); }
@@ -39,7 +40,7 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 @keyframes feedin { from { transform: translateX(30px); opacity: 0; } }
 @keyframes feedout { to { opacity: 0; } }
 
-.radar { position: absolute; left: 26px; top: 22px; width: 300px; height: 300px; }
+.radar { position: absolute; left: max(26px, env(safe-area-inset-left)); top: max(22px, env(safe-area-inset-top)); width: 300px; height: 300px; }
 
 .crosshair { --gap: 8px; position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .crosshair i { position: absolute; background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 2px rgba(0, 0, 0, 0.9); }
@@ -75,7 +76,7 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .toast.on { animation: toast 1.6s ease-out forwards; }
 @keyframes toast { 0% { opacity: 0; transform: translate(-50%, 10px); } 12% { opacity: 1; transform: translate(-50%, 0); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -10px); } }
 
-.status { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 36px 28px; box-sizing: border-box; }
+.status { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 max(36px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(36px, env(safe-area-inset-left)); box-sizing: border-box; }
 .health-label { font-size: 12px; letter-spacing: 0.24em; color: var(--muted); }
 .health-row { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
 .health-bar { width: 240px; height: 10px; background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(255, 255, 255, 0.25); transform: skewX(-18deg); }
@@ -98,17 +99,20 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .ammo-warn { font-size: 13px; letter-spacing: 0.18em; color: var(--danger); text-transform: uppercase; min-height: 16px; margin-top: 4px; }
 
 /* -------------------------------------------------------- screens */
-.screen { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: auto; background: radial-gradient(ellipse at 30% 50%, rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.72)); animation: fadein 0.35s ease-out; }
+/* Every screen is centred in the window both ways, the same for all of them (wave 16): the screen is a flex
+   box with the safe-area insets as its padding, the panel is its only child and never outgrows it. A panel
+   longer than the window (settings, controls, key bindings) scrolls inside itself and stays in the middle. */
+.screen { position: absolute; inset: 0; box-sizing: border-box; display: flex; align-items: center; justify-content: center; pointer-events: auto; padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.72)); animation: fadein 0.35s ease-out; }
 .screen.solid { background: #0a0b0c; }
 @keyframes fadein { from { opacity: 0; } }
-.panel { width: min(460px, 86vw); display: flex; flex-direction: column; gap: 12px; padding: 36px 40px; background: var(--panel); border-left: 4px solid var(--accent); backdrop-filter: blur(6px); }
-.panel.menu { margin-right: auto; margin-left: 8vw; }
-.logo { font-size: 44px; font-weight: 800; letter-spacing: 0.12em; line-height: 1.05; color: var(--ink); }
-.logo.small { font-size: 30px; }
+.panel { width: min(460px, 100%); max-height: 100%; box-sizing: border-box; margin: 0; display: flex; flex-direction: column; gap: 12px; padding: clamp(14px, 4vh, 36px) clamp(16px, 4vw, 40px); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: rgba(232, 137, 43, 0.6) transparent; background: var(--panel); border-left: 4px solid var(--accent); backdrop-filter: blur(6px); }
+.logo { font-size: clamp(26px, min(6vh, 9vw), 44px); font-weight: 800; letter-spacing: 0.12em; line-height: 1.05; color: var(--ink); overflow-wrap: anywhere; }
+.logo.small { font-size: clamp(22px, min(4.2vh, 7vw), 30px); }
 .tagline { color: var(--muted); letter-spacing: 0.08em; margin-bottom: 14px; }
 .hint { margin-top: 14px; font-size: 13px; color: var(--muted); letter-spacing: 0.04em; }
-.btn { font-family: var(--font); font-size: 19px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink); background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.18); padding: 13px 18px; text-align: left; cursor: pointer; transition: background 0.12s, border-color 0.12s, transform 0.12s; }
-.btn:hover, .btn:focus-visible { background: rgba(232, 137, 43, 0.22); border-color: var(--accent); transform: translateX(4px); outline: none; }
+/* the hover and focus mark is a bar on the left edge, not a shift: a shifted button would be cut by the scrolling panel */
+.btn { font-family: var(--font); font-size: 19px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink); background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.18); padding: 13px 18px; text-align: left; cursor: pointer; transition: background 0.12s, border-color 0.12s, box-shadow 0.12s; }
+.btn:hover, .btn:focus-visible { background: rgba(232, 137, 43, 0.22); border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); outline: none; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #151311; font-weight: 700; }
 .btn.primary:hover { background: var(--accent-2); }
 
@@ -116,8 +120,8 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .progress-fill { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
 .load-label { color: var(--muted); font-size: 14px; letter-spacing: 0.14em; text-transform: uppercase; }
 
-.settings { width: min(560px, 90vw); }
-.row { display: grid; grid-template-columns: 1fr 190px 52px; gap: 12px; align-items: center; font-size: 15px; letter-spacing: 0.04em; }
+.settings { width: min(560px, 100%); }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 190px) 52px; gap: 12px; align-items: center; font-size: 15px; letter-spacing: 0.04em; }
 .row.chk { grid-template-columns: 22px 1fr; }
 .row select { grid-column: 2 / span 2; }
 .row input[type=range] { accent-color: var(--accent); width: 100%; }
@@ -130,8 +134,7 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .ctl { display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255, 255, 255, 0.1); padding: 5px 0; font-size: 16px; letter-spacing: 0.05em; }
 .ctl-key { color: var(--accent-2); }
 
-.result { width: min(480px, 90vw); }
-.panel.result { margin: 0 auto; }
+.panel.result { width: min(480px, 100%); }
 .result.bad { border-left-color: var(--danger); }
 .result.good { border-left-color: #6fcf6f; }
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 22px; margin: 6px 0 14px; }
@@ -141,7 +144,6 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 
 @media (max-width: 900px) {
   .radar { width: 220px; height: 220px; }
-  .panel.menu { margin: 0 auto; }
 }
 
 /* ---- crosshair on target, enemy health bar, start-screen controls */
@@ -176,11 +178,11 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .bigmap-legend i.me { background: #fff; }
 .bigmap-legend i.foe { background: #ff3c32; }
 
-/* settings: more rows than fit a short window */
-.panel.settings { max-height: calc(100vh - 96px); overflow-y: auto; overflow-x: hidden; padding-top: 28px; padding-bottom: 28px; scrollbar-width: thin; scrollbar-color: rgba(232, 137, 43, 0.6) transparent; }
+/* settings: more rows than fit a short window; the panel scrolls inside itself (the base .panel rule) */
+.panel.settings { padding-top: clamp(14px, 3.5vh, 28px); padding-bottom: clamp(14px, 3.5vh, 28px); }
 
 /* key binding screen */
-.panel.keys { width: min(960px, 94vw); max-height: calc(100vh - 32px); overflow-y: auto; overflow-x: hidden; box-sizing: border-box; padding: 28px 36px; scrollbar-width: thin; scrollbar-color: rgba(232, 137, 43, 0.6) transparent; }
+.panel.keys { width: min(960px, 100%); padding: clamp(14px, 3.5vh, 28px) clamp(14px, 3.5vw, 36px); }
 .kb-hint { font-size: 13px; color: var(--muted); letter-spacing: 0.03em; line-height: 1.35; }
 .kb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 30px; margin-top: 4px; }
 .kb-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px 92px auto; gap: 6px; align-items: center; font-size: 14px; letter-spacing: 0.03em; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding: 2px 0; }
@@ -195,14 +197,13 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .kb-buttons .btn { flex: 1; }
 
 /* controls screen: the gamepad column; with the grenade and the inventory rows it is about 680 px tall */
-.panel.controls { max-height: calc(100vh - 104px); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: rgba(232, 137, 43, 0.6) transparent; }
 .ctl { gap: 14px; }
 .ctl-key { flex: 1; text-align: right; }
 .ctl-pad { min-width: 120px; text-align: right; color: var(--muted); }
 
 /* gamepad focus in menus */
 .pad-focus { outline: 2px solid var(--accent) !important; outline-offset: 2px; }
-.btn.pad-focus { background: rgba(232, 137, 43, 0.22); border-color: var(--accent); transform: translateX(4px); }
+.btn.pad-focus { background: rgba(232, 137, 43, 0.22); border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
 .btn.primary.pad-focus { background: var(--accent-2); outline-color: #fff !important; }
 .row.pad-row { background: rgba(232, 137, 43, 0.12); box-shadow: -8px 0 0 rgba(232, 137, 43, 0.12), 8px 0 0 rgba(232, 137, 43, 0.12); }
 .row.pad-row .pad-focus { outline-offset: 1px; }
@@ -229,46 +230,24 @@ body.pad-active canvas#game { cursor: none; }
   .kb-grid { grid-template-columns: 1fr; }
   .ctl-pad { min-width: 0; }
 }
+/* a narrow window (a phone): the key binding row gives its name a line of its own, a settings row its label */
+@media (max-width: 560px) {
+  .kb-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 6px; padding: 4px 0; }
+  .kb-name { grid-column: 1 / -1; }
+  .kb-pad { grid-column: 1 / -1; text-align: left; }
+  .row { grid-template-columns: minmax(0, 1fr) 52px; gap: 6px 10px; }
+  .row > span:first-child { grid-column: 1 / -1; }
+  .row select { grid-column: 1 / -1; }
+  .row.chk { grid-template-columns: 22px minmax(0, 1fr); }
+  .mini-ctl { grid-template-columns: 1fr; }
+  .stats { gap: 6px 14px; }
+}
 
 
 /* ---- wave 12: economy (money #h-money, armour #h-armor, shop, inventory) */
 .money { font-size: 20px; font-weight: 700; color: #8fd88a; margin-top: 4px; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
 .armor { width: 240px; height: 6px; margin-bottom: 7px; background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(140, 190, 255, 0.35); transform: skewX(-18deg); }
 .armor-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #3d7fc4, #8cc4ff); transition: width 0.12s linear; }
-
-.shop-screen { background: radial-gradient(ellipse at 50% 40%, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.86)); }
-.panel.shop { width: min(1080px, 94vw); max-height: 92vh; overflow-y: auto; margin: 0 auto; gap: 14px; padding: 26px 32px; box-sizing: border-box; }
-.shop-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; }
-.shop-sub { color: var(--muted); letter-spacing: 0.06em; margin-top: 4px; }
-.shop-wallet { text-align: right; }
-.shop-wallet span { display: block; font-size: 12px; letter-spacing: 0.2em; color: var(--muted); text-transform: uppercase; }
-.shop-wallet b { font-size: 38px; color: #8fd88a; font-variant-numeric: tabular-nums; line-height: 1.1; }
-.shop-h { font-size: 12px; letter-spacing: 0.22em; color: var(--accent-2); text-transform: uppercase; margin: 2px 0 6px; }
-.earn-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px 16px; }
-.earn-grid div { display: flex; flex-direction: column; border-bottom: 1px solid rgba(255, 255, 255, 0.1); padding: 2px 0 4px; }
-.earn-grid span { font-size: 12px; color: var(--muted); letter-spacing: 0.05em; }
-.earn-grid b { font-size: 18px; color: var(--ink); font-variant-numeric: tabular-nums; }
-.earn-grid .zero b { color: var(--muted); opacity: 0.6; }
-.earn-grid .total b { color: #8fd88a; }
-.shop-cols { display: grid; grid-template-columns: 1.25fr 1fr; gap: 22px; }
-.shop-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
-.shop-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 10px; background: rgba(255, 255, 255, 0.04); border-left: 2px solid rgba(255, 255, 255, 0.15); }
-.shop-item.owned { border-left-color: var(--accent); }
-.si-text { flex: 1 1 210px; min-width: 0; }
-.shop-item > .btn, .shop-item > .si-max { flex: 0 0 auto; margin-left: auto; }
-.shop-item > .btn:only-child { flex: 1 1 auto; margin-left: 0; }
-.si-name { font-size: 17px; letter-spacing: 0.06em; }
-.si-lv { font-size: 13px; color: var(--accent-2); margin-left: 6px; letter-spacing: 0.04em; }
-.si-info { font-size: 13px; color: var(--muted); letter-spacing: 0.02em; }
-.si-info em { font-style: normal; color: #8fd88a; }
-.si-max { font-size: 13px; letter-spacing: 0.16em; color: var(--muted); text-transform: uppercase; }
-.shop .btn { font-size: 15px; padding: 9px 14px; letter-spacing: 0.12em; }
-.shop .btn:disabled { opacity: 0.45; cursor: default; transform: none; background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.12); }
-.shop .btn.poor:disabled { color: #e58a7f; }
-.shop-foot { display: flex; justify-content: space-between; align-items: center; gap: 18px; }
-.shop-msg { font-size: 15px; letter-spacing: 0.08em; color: #8fd88a; min-height: 18px; }
-.shop-msg.bad { color: #e58a7f; }
-.shop-foot .btn.primary { font-size: 19px; padding: 13px 26px; }
 
 .inv-list, .inventory { display: flex; flex-direction: column; gap: 3px; }
 .inv-row, .inv-w { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding: 3px 0; font-size: 14px; letter-spacing: 0.04em; }
@@ -278,13 +257,11 @@ body.pad-active canvas#game { cursor: none; }
 .inv-name { flex: 1; }
 .inv-lv { color: var(--muted); font-size: 12px; }
 .inv-w.cur .inv-name { color: var(--accent-2); }
-.inventory { position: absolute; left: 26px; top: 340px; width: 330px; padding: 12px 16px; background: rgba(10, 11, 13, 0.78); border-left: 3px solid var(--accent); text-shadow: none; }
+.inventory { position: absolute; left: max(26px, env(safe-area-inset-left)); top: 340px; width: 330px; padding: 12px 16px; background: rgba(10, 11, 13, 0.78); border-left: 3px solid var(--accent); text-shadow: none; }
 .inv-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; letter-spacing: 0.2em; margin-bottom: 4px; }
 .inv-head small { font-size: 11px; color: var(--muted); letter-spacing: 0.1em; }
 
 @media (max-width: 900px) {
-  .shop-cols { grid-template-columns: 1fr; }
-  .earn-grid { grid-template-columns: 1fr 1fr; }
   .inventory { top: 260px; width: 280px; }
 }
 /* the inventory opens under the radar (300 px, 220 px on narrow windows). With all nine weapons it is
@@ -354,29 +331,11 @@ body.pad-active canvas#game { cursor: none; }
 .bigmap-legend i.boss { background: transparent; box-shadow: 0 0 0 2px #ffc440; }
 .banner-s { text-wrap: balance; max-width: min(100%, 560px); margin-left: auto; margin-right: auto; }
 
-.shop-maps { display: block; }
-.shop-maps.line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 8px 12px; background: rgba(255, 255, 255, 0.04); border-left: 2px solid var(--accent); }
-.sm-label { font-size: 17px; letter-spacing: 0.06em; color: var(--ink); }
-.sm-theme { font-size: 13px; color: var(--muted); letter-spacing: 0.02em; }
-.sm-hint { margin-left: 10px; color: var(--muted); letter-spacing: 0.06em; text-transform: none; font-size: 13px; }
-.map-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-.shop .btn.map-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 8px; text-align: left; letter-spacing: 0.04em; text-transform: none; font-size: 14px; }
-.map-thumb { display: block; width: 100%; max-width: 100px; aspect-ratio: 1 / 1; align-self: center; border: 1px solid rgba(255, 255, 255, 0.14); }
-.mc-name { font-size: 15px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.2; }
-.mc-name i { font-style: normal; color: var(--accent-2); margin-right: 6px; font-weight: 400; }
-.mc-theme { font-size: 12px; font-weight: 400; color: var(--muted); line-height: 1.25; min-height: 2.5em; }
-.mc-tags { display: flex; gap: 6px; min-height: 16px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
-.mc-tags em { font-style: normal; color: var(--muted); }
-.mc-tags b { color: #8fd88a; }
-.shop .btn.map-card.selected { border-color: var(--accent-2); background: rgba(232, 137, 43, 0.16); box-shadow: inset 0 0 0 1px var(--accent-2); }
-@media (max-width: 900px) {
-  .map-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 
 /* ---- wave 15: releases (the version in the main menu and the What's new window) */
 .menu .version { margin-top: 4px; font-size: 12px; letter-spacing: 0.12em; color: var(--muted); }
-.panel.news { width: min(760px, 94vw); max-height: calc(100vh - 64px); box-sizing: border-box; padding: 26px 32px; }
-.news-body { overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 8px; padding-right: 8px; scrollbar-width: thin; scrollbar-color: rgba(232, 137, 43, 0.6) transparent; }
+.panel.news { width: min(760px, 100%); padding: clamp(14px, 3.5vh, 26px) clamp(14px, 3.5vw, 32px); overflow: hidden; }
+.news-body { min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 8px; padding-right: 8px; scrollbar-width: thin; scrollbar-color: rgba(232, 137, 43, 0.6) transparent; }
 .news-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 18px; letter-spacing: 0.04em; }
 .news-head b { color: var(--accent-2); }
 .news-head em, .news-old em { font-style: normal; color: var(--muted); font-size: 13px; }
@@ -387,3 +346,124 @@ body.pad-active canvas#game { cursor: none; }
 .news-old { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .news-old li { display: grid; grid-template-columns: 64px 96px 1fr; gap: 10px; align-items: baseline; }
 .news-old b { color: var(--ink); }
+
+/* ---- wave 16: screens (the shop fits the window, every screen is centred, phone sizes) */
+/* The shop is sized in em from one font size that follows the window: its height over the height the layout needs
+   (about 49 em, with the ten map cards open and every weapon bought) and its width over the width it likes (about
+   80 em), never below 11 px. From 1024 x 576 up it all fits without a scroll. A smaller window (a phone) scrolls
+   the middle part (maps, weapons, gear) between the header, which holds the wallet and what the wave earned, and
+   the battle button, both pinned. */
+.shop-screen { background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.86)); }
+.panel.shop {
+  font-size: clamp(11px, min((100vh - 24px) / 52, 100vw / 80), 16px);
+  font-size: clamp(11px, min((100dvh - 24px) / 52, 100vw / 80), 16px);
+  width: min(100%, 90em); gap: 0.5em; padding: 0.7em 0.9em; line-height: 1.15; overflow: hidden;
+}
+.shop-top { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0.3em 1em; }
+.shop-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1em; min-width: 0; }
+.panel.shop .logo.small { font-size: 1.9em; letter-spacing: 0.1em; }
+.shop-sub { color: var(--muted); letter-spacing: 0.04em; }
+.shop-wallet { display: flex; align-items: baseline; gap: 0.6em; }
+.shop-wallet span { letter-spacing: 0.2em; color: var(--muted); text-transform: uppercase; }
+.shop-wallet b { font-size: 2.2em; line-height: 1; color: #8fd88a; font-variant-numeric: tabular-nums; }
+.shop-earn { grid-column: 1 / -1; }
+.earn-grid { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1em 1.3em; }
+.earn-h { letter-spacing: 0.2em; color: var(--accent-2); text-transform: uppercase; }
+.earn-grid div { display: flex; align-items: baseline; gap: 0.5em; padding: 0.1em 0; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+.earn-grid div span { color: var(--muted); letter-spacing: 0.03em; }
+.earn-grid b { font-size: 1.25em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.earn-grid .zero b { color: var(--muted); opacity: 0.6; }
+.earn-grid .total b { color: #8fd88a; }
+
+/* the middle part: the only thing that scrolls, and only in a window too small for it (see above) */
+.shop-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 0.5em; margin: -0.25em; padding: 0.25em; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: rgba(232, 137, 43, 0.6) transparent; }
+.shop-body > * { flex: none; }
+.shop-h { margin: 0 0 0.3em; line-height: 1.2; letter-spacing: 0.2em; color: var(--accent-2); text-transform: uppercase; }
+.shop-maps.line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1em 1em; padding: 0.4em 0.7em; background: rgba(255, 255, 255, 0.04); border-left: 2px solid var(--accent); }
+.sm-label { font-size: 1.2em; letter-spacing: 0.06em; color: var(--ink); }
+.sm-theme { color: var(--muted); letter-spacing: 0.02em; }
+.sm-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.9em; }
+.sm-hint { color: var(--muted); letter-spacing: 0.04em; text-transform: none; }
+.sm-detail { margin-left: auto; color: var(--ink); letter-spacing: 0.02em; text-transform: none; text-align: right; }
+.map-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.45em; }
+.shop .btn.map-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.6em; padding: 0.4em 0.5em; text-align: left; font-size: 1em; line-height: 1.15; letter-spacing: 0.02em; text-transform: none; }
+.map-thumb { display: block; width: 4.6em; height: 4.6em; border: 1px solid rgba(255, 255, 255, 0.14); }
+.mc-text { display: flex; flex-direction: column; gap: 0.15em; min-width: 0; }
+.mc-name { font-size: 1.1em; font-weight: 700; letter-spacing: 0.02em; overflow-wrap: anywhere; }
+.mc-name i { font-style: normal; font-weight: 400; margin-right: 0.4em; color: var(--accent-2); }
+.mc-tags { display: flex; flex-wrap: wrap; gap: 0 0.5em; min-height: 1.15em; letter-spacing: 0.06em; text-transform: uppercase; }
+.mc-tags em { font-style: normal; color: var(--muted); }
+.mc-tags b { color: #8fd88a; }
+.shop .btn.map-card.selected { border-color: var(--accent-2); background: rgba(232, 137, 43, 0.16); box-shadow: inset 0 0 0 1px var(--accent-2); }
+
+/* weapons and gear: one grid of tiles, four to a row: ten weapons, the armour, and one tile for grenades and the
+   refill make three rows of four. A narrower window takes as many columns as fit (see below). */
+.shop-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.45em; }
+.shop-item { display: flex; flex-direction: column; gap: 0.25em; min-width: 0; padding: 0.4em 0.55em; background: rgba(255, 255, 255, 0.04); border-left: 2px solid rgba(255, 255, 255, 0.15); }
+.shop-item.owned { border-left-color: var(--accent); }
+.si-name { font-size: 1.1em; letter-spacing: 0.04em; }
+.si-slot { font-style: normal; margin-right: 0.45em; color: var(--accent-2); }
+.si-lv { margin-left: 0.3em; color: var(--accent-2); letter-spacing: 0.03em; white-space: nowrap; }
+.si-info { color: var(--muted); letter-spacing: 0.01em; }
+.si-info em { font-style: normal; color: #8fd88a; }
+.si-act { margin-top: auto; display: flex; align-items: center; gap: 0.5em; }
+.si-ammo { flex: none; color: var(--ink); letter-spacing: 0.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.si-ammo i { display: inline-block; width: 0.3em; height: 0.85em; margin-right: 0.35em; border-radius: 0.15em 0.15em 0 0; background: var(--accent-2); vertical-align: -0.1em; }
+.si-act .btn { flex: 1 1 0; min-width: 0; }
+.si-max { margin-left: auto; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; }
+.shop .btn { font-size: 1em; padding: 0.45em 0.7em; line-height: 1.1; letter-spacing: 0.03em; text-transform: none; }
+.shop .btn:disabled { opacity: 0.45; cursor: default; background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.12); box-shadow: none; }
+.shop .btn.poor:disabled { color: #e58a7f; }
+
+.shop-foot { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5em 1em; }
+.shop-foot > .btn:not(.primary) { flex: none; max-width: 40%; }
+.shop-msg { flex: 1 1 auto; min-width: 0; min-height: 1.2em; font-size: 1.1em; letter-spacing: 0.06em; color: #8fd88a; }
+.shop-msg.bad { color: #e58a7f; }
+.shop .shop-foot .btn.primary { flex: 0 1 auto; min-width: 0; max-width: 100%; font-size: 1.3em; padding: 0.55em 1.4em; letter-spacing: 0.12em; text-transform: uppercase; }
+
+/* narrower than the layout's 80 em: the grids take as many columns as fit (the shop scrolls there) */
+@media (max-width: 860px) {
+  .map-grid { grid-template-columns: repeat(auto-fill, minmax(15em, 1fr)); }
+  .shop-grid { grid-template-columns: repeat(auto-fill, minmax(15em, 1fr)); }
+}
+/* a phone upright: the footer is a column, the battle button across the whole width */
+@media (max-width: 560px) {
+  .shop-foot > .btn:not(.primary) { flex: 1 1 100%; max-width: none; }
+  .shop .shop-foot .btn.primary { flex: 1 1 100%; text-align: center; }
+  .shop-msg { order: -1; flex: 1 1 100%; min-height: 0; }
+  .shop-msg:empty { display: none; }
+}
+/* a short window: tighter paddings and lines, so that 1024 x 576 keeps a margin and 960 x 540 still fits */
+@media (max-height: 620px) {
+  .panel.shop { padding: 0.5em 0.8em; gap: 0.35em; line-height: 1.1; }
+  .shop-body { gap: 0.35em; }
+  .map-grid, .shop-grid { gap: 0.3em; }
+  .shop-item { gap: 0.15em; padding: 0.3em 0.5em; }
+  .shop .btn { padding: 0.35em 0.6em; }
+  .shop .btn.map-card { padding: 0.3em 0.45em; gap: 0.5em; }
+  .map-thumb { width: 4.2em; height: 4.2em; }
+  .shop-h { margin-bottom: 0.2em; }
+  .panel.shop .logo.small { font-size: 1.7em; }
+  .shop-wallet b { font-size: 1.8em; }
+  .shop .shop-foot .btn.primary { padding: 0.45em 1.2em; }
+}
+/* a short window (a phone on its side): the subtitle goes, the paddings shrink */
+@media (max-height: 519px) {
+  .panel.shop { padding: 0.5em 0.7em; gap: 0.4em; }
+  .shop-sub { display: none; }
+  .shop .shop-foot .btn.primary { font-size: 1.15em; padding: 0.45em 1.1em; }
+}
+
+/* a short window (a phone on its side, 667 x 375 to 844 x 390): tighter menus, so that the main buttons of the
+   menu, the pause and the result screens need little or no scroll; what is longer scrolls inside its panel */
+@media (max-height: 520px) {
+  .panel { gap: 8px; padding-top: 12px; padding-bottom: 12px; }
+  .logo { font-size: 28px; }
+  .logo.small { font-size: 22px; }
+  .tagline { margin-bottom: 2px; }
+  .hint { margin-top: 4px; }
+  .btn { font-size: 15px; letter-spacing: 0.14em; padding: 9px 14px; }
+  .progress { margin-top: 8px; }
+  .stats { margin: 2px 0 6px; }
+  .mainkeys { padding: 8px 12px 10px; }
+}

@@ -20,7 +20,7 @@ export const QUALITY_ORDER = ['low', 'medium', 'high'];
 export const ACTIONS = [
   'forward', 'back', 'left', 'right', 'jump', 'sprint', 'crouch',
   'fire', 'aim', 'reload', 'lastWeapon', 'grenade',
-  'slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7', 'slot8', 'slot9',
+  'slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7', 'slot8', 'slot9', 'slot10',
   'inventory', 'map',
 ];
 export const DEFAULT_BINDINGS = {
@@ -28,7 +28,7 @@ export const DEFAULT_BINDINGS = {
   jump: ['Space'], sprint: ['ShiftLeft', 'ShiftRight'], crouch: ['KeyC', 'ControlLeft'],
   fire: ['Mouse0'], aim: ['Mouse2'], reload: ['KeyR'], lastWeapon: ['KeyQ'], grenade: ['KeyG'],
   slot1: ['Digit1'], slot2: ['Digit2'], slot3: ['Digit3'], slot4: ['Digit4'], slot5: ['Digit5'],
-  slot6: ['Digit6'], slot7: ['Digit7'], slot8: ['Digit8'], slot9: ['Digit9'],
+  slot6: ['Digit6'], slot7: ['Digit7'], slot8: ['Digit8'], slot9: ['Digit9'], slot10: ['Digit0'],
   inventory: ['KeyI'], map: ['KeyM'],
 };
 
@@ -232,6 +232,9 @@ const STR = {
     w_lmg: 'Пулемёт LM-6',
     w_minigun: 'Миниган RG-6',
     w_flamer: 'Огнемёт FL-2',
+    w_rocket: 'Ракетомёт RL-9',
+    statRadius: 'радиус',
+    act_slot10: 'Слот 10 · Ракетомёт RL-9',
     grenade: 'Граната',
     statFuel: 'топливо',
     killFire: 'Пламя',
@@ -304,7 +307,7 @@ const STR = {
     mapNext: 'Следующая карта: {name}',
     mapChooseH: 'Карта следующей волны',
     mapChooseHint: 'Выберите, где пройдёт волна {n}',
-    mapDefault: 'по порядку',
+    mapDefault: 'выпала случайно',
     mapSelected: 'выбрана',
     toBattleMap: 'В бой: волна {n} — {name}',
     mapTheme_block: 'Городской квартал: две улицы, дома, баррикады',
@@ -317,6 +320,14 @@ const STR = {
     mapTheme_night: 'Ночной центр: неон, фонари и дождь',
     mapTheme_desert: 'Глинобитные дома, пальмы и пыль',
     mapTheme_construction: 'Леса, арматура и недостроенные этажи',
+
+    // ---- wave 16: waves (the map of every wave is random, the boss takes the wave down, the last enemy is marked)
+    bossFellAll: 'Босс убит — остальные пали',
+    lastEnemyHint: 'Последний враг отмечен на карте',
+
+    // ---- wave 16: screens (a length in the shop card, the kill feed's line for a rocket)
+    metres: '{n} м',
+    killRocket: 'Ракета',
 
     // ---- wave 15: releases
     newsButton: 'Что нового',
@@ -474,6 +485,9 @@ const STR = {
     w_lmg: 'LM-6 Machine Gun',
     w_minigun: 'RG-6 Minigun',
     w_flamer: 'FL-2 Flamethrower',
+    w_rocket: 'RL-9 Rocket launcher',
+    statRadius: 'radius',
+    act_slot10: 'Slot 10 · RL-9 Rocket launcher',
     grenade: 'Grenade',
     statFuel: 'fuel',
     killFire: 'Flames',
@@ -546,7 +560,7 @@ const STR = {
     mapNext: 'Next map: {name}',
     mapChooseH: 'Map of the next wave',
     mapChooseHint: 'Pick where wave {n} is fought',
-    mapDefault: 'in order',
+    mapDefault: 'drawn at random',
     mapSelected: 'selected',
     toBattleMap: 'To battle: wave {n} — {name}',
     mapTheme_block: 'City block: two streets, houses, barricades',
@@ -559,6 +573,14 @@ const STR = {
     mapTheme_night: 'Downtown at night: neon, street lamps and rain',
     mapTheme_desert: 'Adobe houses, palms and dust',
     mapTheme_construction: 'Scaffolds, rebar and unfinished storeys',
+
+    // ---- wave 16: waves (the map of every wave is random, the boss takes the wave down, the last enemy is marked)
+    bossFellAll: 'Boss down — the rest have fallen',
+    lastEnemyHint: 'The last enemy is marked on the map',
+
+    // ---- wave 16: screens (a length in the shop card, the kill feed's line for a rocket)
+    metres: '{n} m',
+    killRocket: 'Rocket',
 
     // ---- wave 15: releases
     newsButton: "What's new",

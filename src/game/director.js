@@ -6,7 +6,8 @@ import { lineOfSight } from '../core/collision.js';
 import {
   createGame, restart, tickGame, enemyKilled, continueEndless, setPaused, resultStats,
 } from '../core/waves.js';
-import { leaveShop, reviveAtCheckpoint } from '../core/waves.js';
+import { leaveShop, reviveAtCheckpoint, bossFell } from '../core/waves.js';
+import { openingMap } from '../core/maps.js';
 import { MAX_WAVES } from '../core/rules.js';
 import { ECONOMY } from '../core/rules.js';
 import { waveRoster } from '../core/rules.js';
@@ -21,6 +22,16 @@ export class Director {
     this.maxWaves = MAX_WAVES;
     this.seenRiders = new Set();   // kinds of rider this game has announced (wave 14)
     this.grenadeTipDue = false;    // a new game has not yet shown the grenade tip (wave 1 only)
+    this.sweep = [];               // wave 16: bots falling after their boss, [{e, at}] in game ms
+  }
+
+  /**
+   * A new game gets a seed of its own (Math.random: the core stays pure), so every game has its own chain
+   * of maps; `seed` replays one. Returns the map wave 1 of this game opens on: the caller builds it before start().
+   */
+  newSeed(seed) {
+    this.core.seed = (seed ?? Math.floor(rnd() * 4294967296)) >>> 0;
+    return openingMap(this.core.seed);
   }
 
   get now() { return this.game.time * 1000; }
@@ -41,6 +52,7 @@ export class Director {
     this.shopIn = 0;
     this.seenRiders.clear();
     this.grenadeTipDue = true;
+    this.sweep = [];
     this.bossIntro = null;
     this.bannerUntil = 0;
     this.game.hud.bossBar(null);
@@ -71,6 +83,7 @@ export class Director {
     this.game.weapons.restore(cp.arsenal);
     this.shopIn = 0;
     const g = this.game;
+    this.sweep = [];
     this.bossIntro = null;
     g.hud.bossBar(null);           // the wave starts again: its boss comes back with full health
     g.hud.banner(g.t('wave') + ' ' + cp.wave, [this.mapName(), g.t('revived', { n: this.core.deaths + 1 })].filter(Boolean).join(' · '), 2.6);
@@ -104,6 +117,7 @@ export class Director {
     const now = this.now;
     for (const ev of tickGame(this.core, dt, now)) this.handle(ev);
     this._bossIntro();
+    this._sweep(now);
     // countdown to the next wave
     if (this.core.phase === 'intermission' && this.core.wave > 0) {
       g.hud.setBreak(Math.max(0, Math.ceil((this.core.intermissionUntil - now) / 1000)));
@@ -153,6 +167,9 @@ export class Director {
         g.enemies.riders.clearWrecks();
         g.hud.bossBar(null);
         this.shopIn = ECONOMY.shopDelayMs / 1000;   // seconds of play, counted down in update()
+        break;
+      case 'lastEnemy':
+        g.hud.toast(g.t('lastEnemyHint'), 4);   // the radar and the big map mark him from now on (lastEnemy())
         break;
       case 'victory':
         g.onVictory();
@@ -235,14 +252,55 @@ export class Director {
     g.hud.killfeed(g.t(enemy.T.key), false, 'vehicle', null, 0);
   }
 
-  /** A bot died: points, streak, kill feed; a boss gets a line of his own and his bar goes. */
+  /**
+   * A bot died: points, streak, kill feed; a boss gets a line of his own, his bar goes and the rest of the
+   * wave falls with him. A bot that falls with his boss (source 'boss') has no feed line of its own.
+   */
   onKill(enemy, zone, source) {
     const g = this.game;
+    const withBoss = source === 'boss';
     const r = enemyKilled(this.core, { headshot: zone === 'head', base: enemy.T.score, source }, this.now);
-    g.hud.killfeed(g.t(enemy.T.key), zone === 'head', source, r.points, r.streak);
+    if (!withBoss) g.hud.killfeed(g.t(enemy.T.key), zone === 'head', source, r.points, r.streak);
     if (enemy.T.boss) {
       g.hud.bossDown(g.t(enemy.T.key));
       g.hud.bossBar(null);
+      if (!withBoss) this.bossFell(enemy);
     }
+  }
+
+  // ---- wave 16: the end of a wave
+  /**
+   * The boss is down: nobody else comes in (core/waves bossFell empties the queue) and every bot in play falls
+   * after him by the ordinary way of dying, the nearest to him first, in a ladder of 0.6 s; the wave then ends as
+   * always (waveCleared, the shop). A rider falls off his vehicle as any rider shot down.
+   */
+  bossFell(boss) {
+    const g = this.game, r = bossFell(this.core);
+    if (!r.finish && !r.dropped) return;
+    const bx = boss.pos.x, bz = boss.pos.z;
+    const d2 = (e) => (e.pos.x - bx) ** 2 + (e.pos.z - bz) ** 2;
+    const rest = g.enemies.list.filter((e) => e.alive && e !== boss).sort((a, b) => d2(a) - d2(b));
+    const last = r.delays.length - 1;
+    this.sweep = rest.map((e, i) => ({ e, at: this.now + (r.delays[Math.min(i, last)] ?? 0) * 1000 }));
+    g.hud.toast(g.t('bossFellAll'), 2.6);
+  }
+
+  _sweep(now) {
+    const s = this.sweep;
+    while (s.length && s[0].at <= now) {
+      const { e } = s.shift();
+      if (this.game.enemies.list.includes(e)) e.fallWithBoss();
+    }
+  }
+
+  /**
+   * The last bot of the wave once he has been alone for 90 s (core/lastenemy): the radar and the big map mark him
+   * whatever the setting for enemies says, a rider on his vehicle too. null while nobody must be marked.
+   */
+  lastEnemy() {
+    const c = this.core;
+    if (c.phase !== 'wave' || !c.lastEnemy.revealed) return null;
+    for (const e of this.game.enemies.list) if (e.alive) return e;
+    return null;
   }
 }

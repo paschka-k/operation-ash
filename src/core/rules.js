@@ -79,10 +79,31 @@ export function moveSpeed({ crouched, sprinting, ads, backwards, weapon = 1 }) {
 
 // ----------------------------------------------------------------- weapons
 /** Every weapon in the game, in slot order: slot N is WEAPON_ORDER[N - 1]. */
-export const WEAPON_ORDER = ['pistol', 'rifle', 'shotgun', 'smg', 'carbine', 'sniper', 'lmg', 'minigun', 'flamer'];
+export const WEAPON_ORDER = ['pistol', 'rifle', 'shotgun', 'smg', 'carbine', 'sniper', 'lmg', 'minigun', 'flamer', 'rocket'];
 
 /** What a new game starts with. The rest is bought in the shop between waves. */
 export const START_WEAPONS = ['pistol', 'rifle'];
+
+// ---- wave 16: the rocket launcher
+/**
+ * The rocket launcher (core/rocket.js). A rocket leaves the tube at `speed` m/s, drops `gravity` m/s² (nearly a
+ * straight line) and goes off at the first touch of a wall, the ground, a bot, a vehicle or a prop, or in the air
+ * after lifeMs. `body` is the radius of the ball it collides as, `aimDist` how far the crosshair looks for a
+ * point to aim at when nothing is in the way. It leaves the tube's mouth as the player sees it, `muzzleDepth`
+ * metres in front of the eye, and flies on to the crosshair from there.
+ *
+ * The blast is the barrel's kind: `damage` in the centre, falling with the square of the distance to nothing at
+ * `radius` metres, a quarter of that behind cover (EXPLOSION.shielded); the bot or vehicle the rocket hit takes
+ * `direct` on top, covered or not. The player is hurt as by a grenade: a little further out (`selfReach` times the
+ * radius) and for `selfScale` of the damage, so a rocket into a wall two metres away leaves him standing, but
+ * hurt. `noise` is how far (m) bots hear the blast, `shake` the camera shake next to it (fading by `fade` metres).
+ */
+export const ROCKET = {
+  speed: 40, lifeMs: 3000, gravity: 0.3, body: 0.06, aimDist: 150,
+  muzzleDepth: 0.9,
+  radius: 4.5, damage: 190, direct: 150, selfReach: 1.3, selfScale: 0.6,
+  noise: 70, shake: { near: 2, fade: 7, min: 0.12 },
+};
 
 /**
  * One row per weapon. Angles are degrees, times are milliseconds.
@@ -123,6 +144,11 @@ export const WEAPON_SPECS = {
   //   flame, range    a stream of fire instead of bullets: rays stop at `range` metres, no tracers,
   //                   holes or casings; the magazine holds fuel units. burn {dps, ms, min} sets bots alight
   //                   for ms, burning dps, when a hit does at least min damage.
+  // Wave 16 (the rocket launcher):
+  //   rocket          fires a rocket (ROCKET) instead of a bullet; damage is the blast's, radius its reach
+  //   reserveCap      the most rockets in the stock, where the rule is not one and a half times `reserve`
+  //   magFixed        upgrades leave the magazine and the stock alone (a launcher holds one round)
+  //   autoReloadMs    the reload starts by itself this long after the last round went (the shot is seen first)
   smg: {
     id: 'smg', nameKey: 'w_smg', price: 2000, damage: 17, pellets: 1, rpm: 1000, auto: true, mag: 32, reserve: 192,
     reloadMs: 1900, perShell: false, spreadBase: 0.9, spreadMax: 4.2, spreadPerShot: 0.2,
@@ -166,6 +192,14 @@ export const WEAPON_SPECS = {
     falloff: { full: 3, zero: 10, min: 0 }, headMult: 2.5, legMult: 0.75,
     zoom: 0.95, adsMs: 250, noise: 30, tracerEvery: 0, sound: 'flamer', moveMul: 0.9,
     flame: true, range: 10, burn: { dps: 14, ms: 2000, min: 1 },
+  },
+  rocket: {
+    id: 'rocket', nameKey: 'w_rocket', price: 9000, damage: ROCKET.damage, pellets: 1, rpm: 30, auto: false, mag: 1, reserve: 6,
+    reloadMs: 3000, perShell: false, spreadBase: 0.3, spreadMax: 1.2, spreadPerShot: 0.6,
+    recoil: { x: 8, y: 1.8 }, adsSpreadMul: 0.4, switchMs: 750,
+    falloff: { full: 100, zero: 200, min: 1 }, headMult: 1, legMult: 1,
+    zoom: 0.8, adsMs: 300, noise: 70, tracerEvery: 0, sound: 'rocket', moveMul: 0.84,
+    rocket: true, radius: ROCKET.radius, reserveCap: 12, magFixed: true, autoReloadMs: 450,
   },
 };
 
@@ -220,7 +254,7 @@ export function burnDamage(burn, from, to) {
 export function fireInterval(spec) { return 60 / spec.rpm; }
 
 /** Largest reserve a weapon can carry. */
-export function reserveMax(spec) { return Math.round(spec.reserve * 1.5); }
+export function reserveMax(spec) { return spec.reserveCap ?? Math.round(spec.reserve * 1.5); }
 
 /** Spread added by moving: grows with the square of the speed fraction. */
 export const MOVE_SPREAD_DEG = 1.2;
@@ -394,6 +428,20 @@ export const INTERMISSION_SECONDS = 6;
  */
 export const MAP_CHOICE_FROM_WAVE = 6;
 
+// ---- wave 16: the end of a wave
+/**
+ * The boss of a wave falls and the rest of the wave falls with him (core/waves bossFell). The bots in play
+ * go down one after another in a ladder: all of them within ladderSecs, at most maxStep seconds apart, so
+ * a few of them do not wait long. They pay their base score and money only (killScore source 'boss').
+ */
+export const BOSS_FALL = { ladderSecs: 0.6, maxStep: 0.15 };
+
+/**
+ * The last enemy of a wave, when he has been the only one left for this many seconds of play, shows on the
+ * radar and the big map whatever the setting for enemies on the maps says (core/lastenemy).
+ */
+export const LAST_ENEMY_REVEAL_SECS = 90;
+
 /** Number of bots in wave n: 3 + 2 * (n - 1). */
 export function waveCount(n) { return 3 + 2 * (n - 1); }
 
@@ -411,8 +459,12 @@ export function waveComposition(n) {
   return { grunt: total - heavy - rusher, rusher, heavy };
 }
 
-/** Points for one kill. */
+/**
+ * Points for one kill. A bot that falls with his boss (source 'boss', wave 16) pays the base only: no
+ * headshot, no streak.
+ */
 export function killScore({ base, head = false, streak = 1, source = 'player' }) {
+  if (source === 'boss') return base;
   return base + (head ? 50 : 0) + Math.min(Math.max(streak - 1, 0), 10) * 10 + (source === 'barrel' ? 50 : 0);
 }
 
@@ -476,14 +528,14 @@ export function upgradeCost(spec, level) {
 /**
  * The numbers of a weapon at an upgrade level. Copies the row and changes only the fields every
  * weapon has (damage, mag, reserve, reloadMs, recoil), so rows with extra fields keep them.
- * Level 0 returns the row itself.
+ * A row with `magFixed` (the rocket launcher) keeps its magazine and its stock. Level 0 returns the row itself.
  */
 export function upgradedSpec(spec, level) {
   const L = clamp(Math.round(level || 0), 0, UPGRADE.maxLevel);
   if (L === 0) return spec;
   const out = { ...spec, level: L };
   if (Number.isFinite(spec.damage)) out.damage = Math.round(spec.damage * (1 + UPGRADE.damage * L) * 10) / 10;
-  if (Number.isFinite(spec.mag)) {
+  if (Number.isFinite(spec.mag) && !spec.magFixed) {
     out.mag = Math.max(spec.mag + L, Math.round(spec.mag * (1 + UPGRADE.mag * L)));
     if (Number.isFinite(spec.reserve)) out.reserve = Math.round(spec.reserve * out.mag / spec.mag);
   }

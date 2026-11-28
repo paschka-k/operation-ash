@@ -10,6 +10,7 @@ import {
 } from '../../src/core/weapons.js';
 import { ECONOMY } from '../../src/core/rules.js';
 import { buyArmor } from '../../src/core/shop.js';
+import { openingMap } from '../../src/core/maps.js';
 
 function advance(g, seconds, clock) {
   const events = [];
@@ -224,13 +225,13 @@ test('a checkpoint taken with the minigun spinning brings back the weapon, not t
 test('the checkpoint keeps the map, a revival replays the wave of death on that map', () => {
   const g = createGame(1), clock = { now: 0 };
   restart(g, 0);
-  assert.equal(g.checkpoint.map, 'block');
+  assert.equal(g.checkpoint.map, openingMap(1), 'wave 1 is on the map of the seed');
   toWave(g, clock, 3);
-  assert.equal(g.map, 'factory');
-  assert.equal(g.checkpoint.map, 'factory');
+  const wave3 = g.map;                  // wave 16: a random map, whichever it is the checkpoint keeps it
+  assert.equal(g.checkpoint.map, wave3);
   playWave(g, clock, 1);
   assert.equal(g.phase, 'dead');
-  g.map = 'block';                      // the game layer may have drawn the menu on another map since
+  g.map = wave3 === 'block' ? 'port' : 'block';   // the game layer may have drawn the menu on another map since
   assert.ok(reviveAtCheckpoint(g, clock.now));
-  assert.equal(g.map, 'factory');
+  assert.equal(g.map, wave3);
 });

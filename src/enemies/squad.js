@@ -237,6 +237,17 @@ class Enemy {
     return { killed: false };
   }
 
+  /**
+   * The boss is down and this bot falls with him: the ordinary way of dying (the fall animation, a rider drops
+   * off and his vehicle crashes on), paying the base score only (source 'boss'). Returns false if he was dead.
+   */
+  fallWithBoss() {
+    if (!this.core.alive) return false;
+    this.core.hp = 0;
+    this.die('body', 'boss');
+    return true;
+  }
+
   die(zone, source, dir = null) {
     const c = this.core, g = this.game;
     c.alive = false;
@@ -247,6 +258,7 @@ class Enemy {
     if (c.mounted) g.enemies.riders.riderKilled(this, dir);
     g.audio.enemyDeath({ x: c.x, y: c.y + 1, z: c.z });
     g.director.onKill(this, zone, source);
+    if (source === 'boss') return;   // the wave is over in a moment: nothing worth dropping
     const r = rnd();
     if (r < 0.14) g.props.spawnPickup('ammo', c.x, c.z, 0, 40);
     else if (r < 0.22) g.props.spawnPickup('health', c.x, c.z, 0, 40);

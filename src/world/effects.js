@@ -626,7 +626,7 @@ export class FX {
     }
   }
 
-  explosion(x, y, z, scale = 1) {
+  explosion(x, y, z, scale = 1, mark = true) {
     const g = this.glow, f = this.flames, s = this.smoke;
     for (let i = 0, n = this._n(34); i < n; i++) {
       const a = rnd() * Math.PI * 2, e = rr(-0.1, 1), sp = rr(2, 8) * scale;
@@ -654,7 +654,94 @@ export class FX {
     r.mesh.visible = true;
     r.life = r.maxLife = 0.45;
     r.radius = 7 * scale;
-    this.decal(this.marks, x, 0.01, z, 0, 1, 0, 5.5 * scale, 1);
+    if (mark) this.decal(this.marks, x, 0.01, z, 0, 1, 0, 5.5 * scale, 1);
+  }
+
+  // ---- wave 16: the rocket launcher
+  /**
+   * The launch: a thick cloud and a flash at the muzzle (x, y, z), thrown along the unit vector d of the shot, and
+   * the back blast, a wide cone of smoke and a few sparks out of the breech (bx, by, bz) the other way.
+   */
+  rocketLaunch(x, y, z, dx, dy, dz, bx, by, bz) {
+    const s = this.smoke, g = this.glow;
+    for (let i = 0, n = this._n(10); i < n; i++) {
+      const sp = rr(2, 9);
+      s.emit(x, y, z, dx * sp + rr(-0.8, 0.8), dy * sp + rr(-0.3, 0.9), dz * sp + rr(-0.8, 0.8),
+        rr(0.9, 1.7), 0.12, rr(0.7, 1.3), 0.78, 0.75, 0.72, 0.4, -0.1, 1.7);
+    }
+    g.emit(x, y, z, dx * 3, dy * 3, dz * 3, 0.09, 0.5, 0.14, 1, 0.8, 0.45, 0.9);
+    for (let i = 0, n = this._n(14); i < n; i++) {
+      const sp = rr(3, 9);
+      s.emit(bx, by, bz, -dx * sp + rr(-1.6, 1.6), -dy * sp + rr(-0.4, 1.2), -dz * sp + rr(-1.6, 1.6),
+        rr(0.8, 1.5), 0.1, rr(0.7, 1.2), 0.8, 0.78, 0.74, 0.34, -0.2, 1.6);
+    }
+    for (let i = 0, n = this._n(6); i < n; i++) {
+      const sp = rr(6, 14);
+      g.emit(bx, by, bz, -dx * sp + rr(-2, 2), -dy * sp + rr(-1, 2), -dz * sp + rr(-2, 2),
+        rr(0.15, 0.4), 0.05, 0.012, 1, rr(0.55, 0.85), 0.25, 1, 9, 0.3, 0.4);
+    }
+  }
+
+  /**
+   * The tail of a rocket in flight, from where its nozzle was to where it is now: a hot core, a flame
+   * that dies at once and a column of smoke that stays behind and spreads.
+   */
+  rocketTrail(ax, ay, az, bx, by, bz) {
+    const n = this._n(Math.max(1, Math.round(Math.hypot(bx - ax, by - ay, bz - az) / 0.3)));
+    for (let i = 0; i < n; i++) {
+      const k = (i + rnd()) / n, x = ax + (bx - ax) * k, y = ay + (by - ay) * k, z = az + (bz - az) * k;
+      this.smoke.emit(x, y, z, rr(-0.35, 0.35), rr(0.05, 0.5), rr(-0.35, 0.35), rr(1.8, 3.0), 0.14, rr(0.9, 1.5), 0.7, 0.68, 0.65, 0.38, -0.08, 0.9);
+      this.flames.emit(x, y, z, rr(-0.4, 0.4), rr(-0.2, 0.4), rr(-0.4, 0.4), rr(0.1, 0.2), 0.34, 0.08, 1, rr(0.5, 0.7), 0.15, 0.9, 0, 3);
+    }
+    this.glow.emit(bx, by, bz, 0, 0, 0, 0.06, 0.6, 0.2, 1, 0.85, 0.55, 0.9);
+  }
+
+  /**
+   * One light of the pool that follows a moving thing (the rocket's fire): pass back what the last call returned,
+   * or null the first time; releaseLight() gives it back. A held light is never taken for a flash.
+   */
+  followLight(entry, x, y, z, color = 0xff9a40, intensity = 16, distance = 15) {
+    if (!entry) { entry = this.flashLight(x, y, z, color, intensity, 1e6, distance); entry.hold = true; }
+    entry.light.position.set(x, y, z);
+    entry.light.intensity = intensity * rr(0.8, 1.2);
+    return entry;
+  }
+
+  releaseLight(entry) {
+    if (!entry) return;
+    entry.hold = false; entry.life = 0; entry.light.intensity = 0;
+  }
+
+  /**
+   * The blast of a rocket at (x, y, z) on a surface facing (nx, ny, nz): a barrel's explosion made bigger, with a
+   * second hot core, a column of dark smoke, a ring of dust along the ground when it is near, debris and sparks
+   * thrown out of the surface, and a scorch on a wall.
+   */
+  rocketBlast(x, y, z, nx = 0, ny = 1, nz = 0, scale = 2.3) {
+    this.explosion(x, Math.max(0, y - 0.4), z, scale, false);
+    if (y < 1.5) this.decal(this.marks, x, 0.01, z, 0, 1, 0, 8, 1);   // the scorch on the ground, a size of its own
+    const s = this.smoke, g = this.glow, f = this.flames;
+    for (let i = 0, n = this._n(16); i < n; i++) {
+      const a = rnd() * Math.PI * 2, e = rr(0.2, 1), sp = rr(1, 4) * scale;
+      f.emit(x, y, z, Math.cos(a) * sp * 0.6, e * sp + 1, Math.sin(a) * sp * 0.6, rr(0.5, 1.0), 0.9 * scale, 3.2 * scale, 1, rr(0.35, 0.6), 0.1, 0.8, -1.4, 1.8);
+    }
+    for (let i = 0, n = this._n(18); i < n; i++) {
+      const a = rnd() * Math.PI * 2, sp = rr(0.2, 1.6);
+      s.emit(x, y + 0.4, z, Math.cos(a) * sp, rr(3, 7), Math.sin(a) * sp, rr(2.4, 4.4), 0.9 * scale, 3.2 * scale, 0.13, 0.12, 0.11, 0.5, -0.8, 1.0);
+    }
+    if (y < 2.5) {
+      for (let i = 0, n = this._n(14); i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + rnd() * 0.4, sp = rr(5, 10);
+        s.emit(x, 0.3, z, Math.cos(a) * sp, rr(0.2, 0.8), Math.sin(a) * sp, rr(0.9, 1.5), 0.4, 2.2, 0.52, 0.47, 0.4, 0.4, 0.2, 2.4);
+      }
+    }
+    for (let i = 0, n = this._n(26); i < n; i++) {
+      const sp = rr(5, 16);
+      s.emit(x, y, z, (nx + rr(-0.8, 0.8)) * sp, (ny + rr(-0.2, 1.1)) * sp, (nz + rr(-0.8, 0.8)) * sp,
+        rr(0.7, 1.5), 0.08, 0.06, 0.16, 0.13, 0.11, 0.95, 16, 0.2, 0.3);
+      if (i % 2) g.emit(x, y, z, (nx + rr(-0.9, 0.9)) * sp, (ny + rr(-0.3, 1.0)) * sp, (nz + rr(-0.9, 0.9)) * sp, rr(0.3, 0.8), 0.07, 0.015, 1, rr(0.5, 0.85), 0.2, 1, 12, 0.3, 0.4);
+    }
+    if (ny < 0.7) this.decal(this.marks, x - nx * 0.15, y - ny * 0.15, z - nz * 0.15, nx, ny, nz, 3.4, 1);   // the centre is 15 cm off the wall
   }
 
   /** Continuous fire. duration < 0 means forever. */

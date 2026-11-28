@@ -5,7 +5,8 @@ import { t, setLang, getLang, QUALITY_ORDER } from '../config.js';
 import { WEAPON_ORDER } from '../core/rules.js';
 import { riderMarkerAlpha } from '../core/riderlogic.js';
 import { keyName, bindingText, padHint } from './keys.js';
-import { mapHalfOf, mapImageOf } from './bigmap.js';
+import { slotRange } from '../core/bindings.js';
+import { mapHalfOf, mapImageOf, drawLastEnemyMark } from './bigmap.js';
 
 // Screens are full-window panels; one is shown at a time. Other modules add theirs with addScreen().
 const SCREENS = ['loading', 'menu', 'pause', 'settings', 'controls', 'dead', 'victory'];
@@ -252,10 +253,9 @@ export class HUD {
   refreshBindings() {
     const g = this.game, b = (g.input && g.input.bindings) || g.settings.bindings || {};
     const first = (a) => keyName((b[a] || [])[0]);
-    // slots of the weapons that exist, '1–3' when they are the plain digit keys in a row
-    const slots = WEAPON_ORDER.map((_, i) => (b['slot' + (i + 1)] || [])[0]).filter(Boolean);
-    const digits = slots.every((c, i) => c === 'Digit' + (i + 1));
-    const slotText = digits && slots.length > 2 ? '1–' + slots.length : slots.map(keyName).join(', ');
+    // slots of the weapons that exist, '1–0' when they are the plain digit keys in a row (the tenth is the 0 key)
+    const { codes: slots, digits } = slotRange(b, WEAPON_ORDER.length);
+    const slotText = digits && slots.length > 2 ? '1–' + keyName(slots[slots.length - 1]) : slots.map(keyName).join(', ');
     const text = {
       move: ['forward', 'left', 'back', 'right'].map(first).join(' '),
       look: t('k_look'),
@@ -379,12 +379,12 @@ export class HUD {
   }
 
   /**
-   * A line of the kill feed. source tells how: a plain shot ('player'), 'barrel', 'grenade', 'fire', and
+   * A line of the kill feed. source tells how: a plain shot ('player'), 'barrel', 'grenade', 'fire', 'rocket', and
    * from wave 14 'dismount' (a rider shot off his vehicle: the vehicle's points, no kill) and 'vehicle'
    * (a motorbike ran the player down: pts null, nothing earned).
    */
   killfeed(name, head, source, pts, streak) {
-    const cause = { barrel: 'barrel', grenade: 'grenade', fire: 'killFire', dismount: 'feedDismount', vehicle: 'feedRam' }[source];
+    const cause = { barrel: 'barrel', grenade: 'grenade', fire: 'killFire', rocket: 'killRocket', dismount: 'feedDismount', vehicle: 'feedRam' }[source];
     const how = cause ? ' · ' + t(cause) : head ? ' · ' + t('headshot') : '';
     const cls = 'feed-line' + (head ? ' head' : '') + (source === 'dismount' ? ' dismount' : source === 'vehicle' ? ' ram' : '');
     this._feed(cls, `<span class="feed-name">${name}${how}</span>` + (pts != null ? `<span class="feed-pts">+${pts}</span>` : '') +
@@ -634,6 +634,16 @@ export class HUD {
       if (enemyMark(ctx, e, x, y, a, 1)) riders++;
       shown++;
     }
+    // wave 16: the last enemy of the wave, after 90 s alone, is marked whatever the setting says; out of the
+    // range of the radar the mark sits on its rim, where he is in the direction of the view
+    const last = g.director.lastEnemy();
+    if (last) {
+      let [x, y] = toScreen(last.pos.x, last.pos.z);
+      const dx = x - C, dy = y - C, d = Math.hypot(dx, dy), edge = R - 10, off = d > edge;
+      if (off) { x = C + (dx / d) * edge; y = C + (dy / d) * edge; }
+      drawLastEnemyMark(ctx, x, y, g.time, off ? 0.8 : 1);
+    }
+    this.radarLast = !!last; // the last enemy marked last frame (tests read it)
     this.radarShown = shown; // enemies drawn last frame (tests read it)
     this.radarRiders = riders;
     ctx.restore();

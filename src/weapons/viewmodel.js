@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { clamp, lerp, damp, lineOfSight } from '../core/collision.js';
 import { WEAPON_SPECS, WEAPON_ORDER } from '../core/rules.js';
 import { weaponMaterials } from './sculpt.js';
-import { buildPistol, buildRifle, buildShotgun, buildSmg, buildCarbine, buildSniper, buildLmg, buildMinigun, buildFlamer } from './guns.js';
+import { buildPistol, buildRifle, buildShotgun, buildSmg, buildCarbine, buildSniper, buildLmg, buildMinigun, buildFlamer, buildRocket } from './guns.js';
 
 const ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
@@ -46,6 +46,8 @@ const VIEW = {
   lmg: { build: buildLmg, hip: [0.135, -0.142, -0.35], cant: [0, 0.05, -0.08], reach: [0, -0.07, 0.27], sightY: 0.094, adsZ: -0.26, flash: 1.1, kick: 0.8 },
   minigun: { build: buildMinigun, hip: [0.16, -0.185, -0.43], cant: [0, 0.04, -0.04], reach: [-0.05, -0.02, 0.33], sightY: 0.1, adsZ: -0.3, flash: 1.3, kick: 0.35 },
   flamer: { build: buildFlamer, hip: [0.12, -0.13, -0.34], cant: [0, 0.05, -0.08], reach: [0.01, -0.03, 0.17], sightY: 0.068, adsZ: -0.28, flash: 0, light: 0.6, kick: 0.2 },
+  // ---- wave 16. The launcher kicks hard; its reload moves the left hand back along the tube to push the rocket in
+  rocket: { build: buildRocket, hip: [0.14, -0.15, -0.46], cant: [0, 0.06, -0.08], reach: [0, -0.02, 0.2], sightY: 0.158, adsZ: -0.4, flash: 1.8, light: 1.2, kick: 3.0 },
 };
 
 // --------------------------------------------------------------- Viewmodel
@@ -272,6 +274,13 @@ class Viewmodel {
     if (parts.pilot) {
       parts.pilot.scale.setScalar(0.75 + Math.random() * 0.5);
       parts.pilot.rotation.z = Math.random() * 6.28;
+    }
+    // ---- wave 16: the rocket in the tube. It is gone after the shot; in the reload a new one comes in from behind
+    // (the left hand brings it) and slides home
+    if (parts.rocket) {
+      const t = m.reloading ? m.reloadProgress : 1;
+      parts.rocket.visible = !m.empty || (m.reloading && t > 0.5);
+      parts.rocket.position.z = m.reloading && t < 0.9 ? 0.5 * (1 - ease((t - 0.5) / 0.4)) : 0;
     }
     // looking through a telescopic sight: the HUD draws the scope, the weapon would only be in the way
     vm.group.visible = !(spec.scope && m.ads > 0.8);

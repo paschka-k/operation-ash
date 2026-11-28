@@ -786,3 +786,72 @@ export function buildFlamer(M) {
   out.parts.pilot = pilot;
   return out;
 }
+
+// ------------------------------------------------------------ rocket launcher RL-9
+// A shoulder tube open at both ends with a rocket in it: the warhead stands out of the mouth, the fins and the
+// nozzle crown show in the rear bell. The rocket is the part `rocket` (it moves back out of the tube and comes in
+// again in the reload, and is gone after the shot); everything else is `body`, the hands are the usual ones.
+export function buildRocket(M) {
+  const s = new Sculpt();
+  const B = 'body', K = 'rocket';
+  const BORE = 0.078, R_OUT = 0.046, R_IN = 0.039, SIGHT = 0.158;
+  const MZ = -0.62, REAR = 0.06;         // the mouth of the tube and the end of its rear bell
+  const TAIL = REAR - 0.03;              // where the rocket's nozzle ends: a little inside the bell
+
+  // the tube: outside, inside and the ends, turned from one profile each; a steel ring at the mouth, a bell at the back
+  s.lathe(B, PAINT.olive, [[MZ + 0.03, R_OUT], [REAR - 0.045, R_OUT], [REAR - 0.03, 0.0515], [REAR, 0.06]], { y: BORE, seg: 28 });
+  s.lathe(B, PAINT.steelWorn, [[MZ, R_IN], [MZ, R_OUT + 0.004], [MZ + 0.03, R_OUT + 0.004], [MZ + 0.03, R_OUT]], { y: BORE, seg: 28 });
+  s.lathe(B, PAINT.steel, [[REAR, 0.06], [REAR, 0.052]], { y: BORE, seg: 28 });
+  s.lathe(B, PAINT.oliveDark, [[REAR, 0.052], [REAR - 0.03, 0.0455], [REAR - 0.045, R_IN], [MZ, R_IN]], { y: BORE, seg: 28 });
+  for (const z of [-0.5, -0.27, -0.08]) s.cyl(B, PAINT.steel, R_OUT + 0.0035, 0.012, 0, BORE, z, 'z', 28);
+  s.cyl(B, PAINT.hazard, R_OUT + 0.0015, 0.02, 0, BORE, -0.43, 'z', 28);
+  s.cyl(B, PAINT.hazard, R_OUT + 0.0015, 0.02, 0, BORE, -0.40, 'z', 28);
+  for (const [x, z] of [[-0.052, -0.4], [0.052, -0.02]]) s.add(B, new THREE.TorusGeometry(0.0085, 0.0026, 6, 12), PAINT.steel, place(x, BORE, z, 0, Math.PI / 2, 0));
+
+  // the ignition box on the left, the cable to the trigger, a heat shield round the front grip
+  s.box(B, PAINT.oliveDark, 0.03, 0.044, 0.07, -0.053, 0.05, -0.01, 0, 0, 0, 0.004);
+  s.box(B, PAINT.steel, 0.004, 0.014, 0.02, -0.0695, 0.054, -0.01, 0, 0, 0, 0.001);
+  s.box(B, PAINT.anodized, 0.056, 0.014, 0.1, 0, 0.028, -0.3, 0, 0, 0, 0.003);
+  s.box(B, PAINT.anodized, 0.056, 0.014, 0.1, 0, 0.028, 0.03, 0, 0, 0, 0.003);
+
+  // sights: a notch of two posts at the back, a post with a dot at the front, tops level
+  s.box(B, PAINT.anodized, 0.04, 0.008, 0.03, 0, BORE + R_OUT + 0.004, -0.03, 0, 0, 0, 0.002);
+  for (const x of [-0.0105, 0.0105]) s.box(B, PAINT.anodized, 0.0066, 0.026, 0.012, x, SIGHT - 0.013, -0.03, 0, 0, 0, 0.0012);
+  s.box(B, PAINT.anodized, 0.014, 0.012, 0.022, 0, 0.1305, MZ + 0.05, 0, 0, 0, 0.002);
+  s.box(B, PAINT.anodized, 0.0042, 0.022, 0.006, 0, SIGHT - 0.011, MZ + 0.05, 0, 0, 0, 0.0008);
+  dot(s, B, PAINT.dotWhite, 0.0013, 0, SIGHT - 0.0016, MZ + 0.0468);
+  dot(s, B, PAINT.dotWhite, 0.0013, -0.0105, SIGHT - 0.003, -0.0362);
+  dot(s, B, PAINT.dotWhite, 0.0013, 0.0105, SIGHT - 0.003, -0.0362);
+
+  // a small optic on the left of the tube
+  s.lathe(B, PAINT.anodized, [[-0.11, 0.012], [-0.11, 0.0175], [-0.085, 0.0175], [-0.065, 0.0108], [0.01, 0.0108], [0.025, 0.0155], [0.05, 0.0155], [0.05, 0.0125]], { x: -0.064, y: 0.112, seg: 16 });
+  s.add(B, new THREE.CircleGeometry(0.0123, 14), PAINT.lens, place(-0.064, 0.112, 0.0502));
+  s.add(B, new THREE.CircleGeometry(0.0172, 14), PAINT.lens, place(-0.064, 0.112, -0.1102, 0, Math.PI, 0));
+  for (const z of [-0.07, 0.0]) s.box(B, PAINT.anodized, 0.02, 0.026, 0.014, -0.052, 0.097, z, 0, 0, 0, 0.002);
+
+  // grips with a trigger and its guard under the tube, the front one is the left hand's
+  const palm = pistolGrip(s, B, PAINT.polymer, 0.02, 0.03, 0.032);
+  triggerGroup(s, B, 0.02, 0.03, 0.09);
+  const front = pistolGrip(s, B, PAINT.polymer, -0.3, 0.03, 0.03);
+
+  // the rocket: body, warhead with a red band, four fins and the nozzle crown, all on the bore axis
+  s.cyl(K, PAINT.olive, 0.031, TAIL - 0.01 + 0.6, 0, BORE, (TAIL - 0.01 - 0.6) / 2, 'z', 16);
+  s.cyl(K, PAINT.polymer, 0.049, 0.07, 0, BORE, MZ - 0.045, 'z', 20);
+  s.cyl(K, PAINT.shellRed, 0.0495, 0.012, 0, BORE, MZ - 0.093, 'z', 20);
+  s.lathe(K, PAINT.polymer, [[MZ - 0.25, 0.004], [MZ - 0.2, 0.02], [MZ - 0.14, 0.0385], [MZ - 0.099, 0.049]], { y: BORE, seg: 20 });
+  s.lathe(K, PAINT.steelWorn, [[TAIL - 0.04, 0.016], [TAIL - 0.024, 0.021], [TAIL + 0.002, 0.031]], { y: BORE, seg: 20 });
+  s.frame(K, PAINT.steel, circle(0.0325, 0, BORE, 22), circle(0.0225, 0, BORE, 22), 0.012, TAIL - 0.01, { bevel: 0.001 });
+  s.add(K, new THREE.CircleGeometry(0.0225, 18), PAINT.hollow, place(0, BORE, TAIL - 0.0045));
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + (i * Math.PI) / 2;
+    s.box(K, PAINT.oliveDark, 0.0125, 0.0035, 0.09, Math.cos(a) * 0.0345, BORE + Math.sin(a) * 0.0345, TAIL - 0.055, 0, 0, a, 0);
+    s.box(K, PAINT.steelWorn, 0.006, 0.01, 0.012, Math.cos(a - Math.PI / 4) * 0.0305, BORE + Math.sin(a - Math.PI / 4) * 0.0305, TAIL - 0.002, 0, 0, a - Math.PI / 4, 0);
+  }
+
+  firingHand(s, palm);
+  frontGripHand(s, front, [-0.36, -0.64, 0.68]);
+
+  const out = assemble(s, M);
+  muzzleAt(out.root, out.parts, 0, BORE, MZ - 0.005);
+  return out;
+}

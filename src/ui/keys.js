@@ -54,7 +54,7 @@ export function bindingText(bindings, action, sep = ', ') {
 
 /** The readable name of an action: 'Прыжок', 'Слот 2 · Автомат AR-7'. */
 export function actionName(action) {
-  const m = /^slot(\d)$/.exec(action);
+  const m = /^slot(\d+)$/.exec(action);
   if (m) {
     const id = WEAPON_ORDER[+m[1] - 1], base = t('act_slot', { n: m[1] });
     return id && WEAPON_SPECS[id] ? base + ' · ' + t(WEAPON_SPECS[id].nameKey) : base;

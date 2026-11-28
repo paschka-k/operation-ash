@@ -135,7 +135,7 @@ test('switching away in the middle of a reload loses the progress', () => {
 test('switching to the same or an unknown weapon does nothing', () => {
   const a = createArsenal();
   assert.equal(switchTo(a, 'rifle', 0), false);
-  assert.equal(switchTo(a, 'rocket', 0), false);
+  assert.equal(switchTo(a, 'railgun', 0), false);
 });
 test('shotgun: eight pellets, one shot per 0.8 s, shells loaded one by one', () => {
   const a = createArsenal('shotgun');

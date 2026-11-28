@@ -178,8 +178,9 @@ class Game {
 
   // ---------------------------------------------------------- game states
   /**
-   * A new game. It always starts on the block (wave 15): when another map is on screen it is rebuilt
-   * first, behind the loading screen, and the call returns that promise; otherwise it starts at once.
+   * A new game. Wave 16: it has a seed of its own (opts.seed replays one) and wave 1 is on a random map of that
+   * seed (core/maps openingMap): when another map is on screen it is rebuilt first, behind the loading screen,
+   * and the call returns that promise; otherwise it starts at once.
    */
   startGame(opts = {}) {
     if (this.switching) return this.switching.then(() => this.startGame(opts));
@@ -187,7 +188,8 @@ class Game {
     this.audio.resume();
     this.input.releaseAll(); // nothing pressed on a menu screen may leak into the game
     if (this.deathTimer) { clearTimeout(this.deathTimer); this.deathTimer = null; }
-    if (this.world.mapId !== 'block') return ensureMap(this, 'block').then(() => this._beginGame(opts));
+    const map = this.director.newSeed(opts.seed);
+    if (this.world.mapId !== map) return ensureMap(this, map).then(() => this._beginGame(opts));
     this._beginGame(opts);
   }
 
