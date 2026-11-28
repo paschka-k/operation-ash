@@ -1,7 +1,7 @@
 // Wave 15: the nine generated maps. Every map must be playable the way the block is: the player starts
 // free, bots appear far enough and can walk to him, riders have loops with room, buildings have doors,
 // there is a height to climb on foot, and the supplies stand neither in walls nor on the loops.
-import { test, assert } from '../harness.mjs';
+import { test, assert, near } from '../harness.mjs';
 import { generateLayout, layoutColliders, PIECE_TYPES, PIECE_SHAPES, mapSchema } from '../../src/core/mapgen.js';
 import { MAP_IDS } from '../../src/core/maps.js';
 import { NavGrid } from '../../src/core/nav.js';
@@ -356,4 +356,100 @@ test('mapgen: a schema for the shop card of every map, the block from its hand-b
   assert.equal(block.routes.length, ROUTES.length);
   assert.ok(block.buildings.some((b) => b.x0 === -38 && b.x1 === -16 && b.z0 === -36 && b.z1 === -20), 'the big house in the north west');
   assert.deepEqual(mapSchema('port').buildings.length >= generateLayout('port').buildings.length, true);
+});
+
+// ---- wave 17 (G02): the box of a car or bus piece is the box of the model that stands on it
+import { colliderOf, footprintOf, vehicleOf, pickVehicle, placeOf } from '../../src/core/fleet.js';
+
+const QUARTER = Math.PI / 2;
+const VEHICLES = (L) => L.pieces.map((p, i) => ({ p, i })).filter(({ p }) => p.type === 'car' || p.type === 'bus');
+
+test('mapgen: a car or bus piece with a model is boxed by colliderOf, a quarter turn swaps the sides, 0.9 m high', () => {
+  for (const type of ['car', 'bus']) {
+    for (const id of type === 'car' ? ['model3', 'cyberroadster', 'roadster08'] : ['cyberbus']) {
+      for (let q = 0; q < 4; q++) {
+        const p = { type, x: 3, z: -2, y: 0, yaw: q * QUARTER, w: type === 'car' ? 4.3 : 11, h: type === 'car' ? 1.45 : 3, d: type === 'car' ? 1.8 : 2.5, model: id };
+        const [box, ...more] = PIECE_SHAPES[type](p);
+        const c = colliderOf(id, p.yaw);
+        assert.equal(more.length, 0, type);
+        near(box.maxX - box.minX, c.sx, 1e-9, id + ' sx at ' + q);
+        near(box.maxZ - box.minZ, c.sz, 1e-9, id + ' sz at ' + q);
+        near((box.minX + box.maxX) / 2, 3, 1e-9);
+        near((box.minZ + box.maxZ) / 2, -2, 1e-9);
+        if (type === 'car') { near(box.minY, 0, 1e-9); near(box.maxY, 0.9, 1e-9); } else { near(box.minY, 0.35, 1e-9); near(box.maxY, 3, 1e-9); }
+      }
+    }
+  }
+  // the model is longer than the old box of 4.3 x 1.8: the long side of a model3 is 4.72 m along its nose
+  const along = PIECE_SHAPES.car({ type: 'car', x: 0, z: 0, y: 0, yaw: 0, w: 4.3, h: 1.45, d: 1.8, model: 'model3' })[0];
+  near(along.maxX - along.minX, 4.72, 1e-9);
+});
+
+test('mapgen: a car piece without a model keeps the box of its own size', () => {
+  const car = PIECE_SHAPES.car({ type: 'car', x: 0, z: 0, y: 0, yaw: QUARTER, w: 4.3, h: 1.45, d: 1.8 })[0];
+  near(car.maxX - car.minX, 1.8, 1e-9); near(car.maxZ - car.minZ, 4.3, 1e-9); near(car.maxY, 0.9, 1e-9);
+  const bus = PIECE_SHAPES.bus({ type: 'bus', x: 0, z: 0, y: 0, yaw: 0, w: 11, h: 3, d: 2.5 })[0];
+  near(bus.maxX - bus.minX, 11, 1e-9); near(bus.minY, 0.35, 1e-9);
+});
+
+test('mapgen: every car and bus of the nine maps names its model, and the collider in the layout is that model\'s box', () => {
+  let count = 0;
+  for (const id of NEW) {
+    const { L, cols } = world(id);
+    for (const { p, i } of VEHICLES(L)) {
+      assert.ok(vehicleOf(p.model), `${id}: the ${p.type} at ${p.x}, ${p.z} has no model (${p.model})`);
+      const boxes = cols.filter((c) => c.part === 'piece' && c.ref === i);
+      assert.equal(boxes.length, 1, id + ' boxes of ' + p.type);
+      const c = colliderOf(p.model, p.yaw), b = boxes[0];
+      near(b.maxX - b.minX, c.sx, 1e-6, `${id} ${p.model} sx`); near(b.maxZ - b.minZ, c.sz, 1e-6, `${id} ${p.model} sz`);
+      const f = footprintOf(p.model);
+      near(p.w, f.length, 1e-9); near(p.d, f.width, 1e-9);   // the piece says the same as its box
+      count++;
+    }
+  }
+  assert.equal(count, 33, 'cars and buses on the nine maps');
+});
+
+// A vehicle stands as the model its seed picks among those that fit its place (pickVehicle at the place round the
+// old 4.3 x 1.8 box, or 11 x 2.5 for a bus), as the world layer chose it before the layout did. One of the 33 had to
+// give way: the cyberroadster of the factory's piece 30 would stand 0.26 m out of its place on each side, across a
+// strip the riders' loops keep clear, so a smaller model of its class stands there.
+const GAVE_WAY = { 'factory:30': { picked: 'cyberroadster', stands: 'roadster26' } };
+
+test('mapgen: every vehicle stands as the model its seed picks, but the one that gave way for want of room', () => {
+  const gave = [];
+  for (const id of NEW) {
+    const { L } = world(id);
+    for (const { p, i } of VEHICLES(L)) {
+      const place = p.type === 'bus' ? placeOf(11, 2.5) : placeOf(4.3, 1.8);
+      const seed = Math.round(p.x * 10) * 31 + Math.round(p.z * 10) * 17 + i;
+      const picked = pickVehicle(p.type === 'bus' ? 'bus' : ['car', 'sport'], place.w, place.d, seed);
+      if (p.model !== picked) gave.push([`${id}:${i}`, { picked, stands: p.model }]);
+    }
+  }
+  assert.deepEqual(Object.fromEntries(gave), GAVE_WAY);
+});
+
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+
+/** sha1 (16 hex digits) of a value as JSON. */
+const digest = (v) => crypto.createHash('sha1').update(JSON.stringify(v)).digest('hex').slice(0, 16);
+
+test('mapgen: the vehicles\' models move nothing the plan laid and spend none of its random numbers (pieces and plan as recorded)', () => {
+  // The plan is a chain of draws from one generator: a single draw more or less anywhere changes everything laid after
+  // it. So the pieces (a vehicle without the size its model gives it now) and all the rest of the plan stay as the code
+  // before wave 17 laid them (tests/core/fixtures/layout-plan.json), whichever model stands on each car and bus.
+  const golden = JSON.parse(fs.readFileSync(new URL('./fixtures/layout-plan.json', import.meta.url), 'utf8')).maps;
+  assert.deepEqual(Object.keys(golden), NEW);
+  for (const id of NEW) {
+    const { L } = world(id), isVehicle = (p) => p.type === 'car' || p.type === 'bus';
+    const got = {
+      cars: L.pieces.filter((p) => p.type === 'car').length,
+      buses: L.pieces.filter((p) => p.type === 'bus').length,
+      pieces: digest(L.pieces.map((p) => (isVehicle(p) ? [p.type, p.x, p.z, p.y, p.yaw, p.h, p.kind] : [p.type, p.x, p.z, p.y, p.yaw, p.w, p.h, p.d, p.kind]))),
+      plan: digest({ roads: L.roads, buildings: L.buildings, routes: L.routes, lamps: L.lamps, vantage: L.vantage, playerStart: L.playerStart, menuView: L.menuView, theme: L.theme.name }),
+    };
+    assert.deepEqual(got, golden[id], id);
+  }
 });

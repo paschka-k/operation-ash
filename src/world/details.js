@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { makeBox, raycast } from '../core/collision.js';
 import { buildVehicle } from './fleet.js';
+import { colliderOf } from '../core/fleet.js';
 
 const TAU = Math.PI * 2;
 
@@ -263,11 +264,11 @@ export function addBigProps(w) {
     });
   }
 
-  // a bus left across the north end of the cross street: the collider of always, drawn as the long
-  // van of the set (wave 15, world/fleet.js), its nose to the south
+  // a bus left across the north end of the cross street: boxed as the long van of the set it is drawn as
+  // (wave 17: colliderOf, its footprint turned by the yaw; 0.4 to 2.7 m high as always), its nose to the south
   tryAt(2.5, -38.5, 3.0, 11, () => {
-    const x = 2.5, z = -38.5;
-    w.addCollider(makeBox(x, 1.55, z, 2.6, 2.3, 10.4, { kind: 'metal' }));
+    const x = 2.5, z = -38.5, k = colliderOf('cyberbus', -Math.PI / 2);
+    w.addCollider(makeBox(x, 1.55, z, k.sx, 2.3, k.sz, { kind: 'metal' }));
     if (w.items) w.items.push(x, 1.95, z + 5.21);   // the windscreen the old box bus counted
     buildVehicle(w, 'cyberbus', { x, z, yaw: -Math.PI / 2, paint: 'matte' });
     w.fireSpots.push({ x, z });

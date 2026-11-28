@@ -1,0 +1,59 @@
+{
+ "note": "What the plan of each generated map decided before its finishing pass, recorded from the code of commit be55e6b (before wave 17 task 04): sha1 (first 16 hex digits) of the pieces (a car or bus without its size, which the model gives it now) and of everything else the plan lays (roads, buildings, loops, lamps, vantage points, start, menu view). Wave 17 gives the cars and buses a model and a box of its size but moves nothing and spends no random number of the plan; tests/core/mapgen.test.mjs holds the maps to it. Re-record only when a map is meant to change.",
+ "maps": {
+  "port": {
+   "cars": 4,
+   "buses": 0,
+   "pieces": "d530a4c87aa1ba07",
+   "plan": "490e78fbbb0b356f"
+  },
+  "factory": {
+   "cars": 3,
+   "buses": 0,
+   "pieces": "fe34c04252b4d4e2",
+   "plan": "db6374ddb5a110ae"
+  },
+  "oldtown": {
+   "cars": 1,
+   "buses": 0,
+   "pieces": "defa847e14f36b42",
+   "plan": "4f5c2dba4580184e"
+  },
+  "railyard": {
+   "cars": 1,
+   "buses": 0,
+   "pieces": "05bdc6ff695b0f65",
+   "plan": "766e6bb8606d4861"
+  },
+  "airfield": {
+   "cars": 3,
+   "buses": 0,
+   "pieces": "74323685b88b4a75",
+   "plan": "0974754efce16905"
+  },
+  "winter": {
+   "cars": 1,
+   "buses": 0,
+   "pieces": "aae8a586aa4d444d",
+   "plan": "e8420f31e3941852"
+  },
+  "night": {
+   "cars": 16,
+   "buses": 1,
+   "pieces": "2492746f499201d3",
+   "plan": "4cdb371c6b6e73a3"
+  },
+  "desert": {
+   "cars": 1,
+   "buses": 0,
+   "pieces": "ff5204f3d4ef163e",
+   "plan": "90dae51e033bb8de"
+  },
+  "construction": {
+   "cars": 2,
+   "buses": 0,
+   "pieces": "104129f37341492b",
+   "plan": "16e1abf6b52fe9ee"
+  }
+ }
+}

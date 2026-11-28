@@ -147,3 +147,31 @@ test('routes: onRoute checks the loops it is given, not the block\'s', () => {
   const q = ROUTES.map(buildRoute)[0].sample(3);
   assert.equal(onRoute(q.x, q.z, 0.5, []), false);
 });
+
+// ---- wave 17 (G02): the block's cars and bus are the boxes of the models they are drawn as
+import { colliderOf } from '../../src/core/fleet.js';
+
+// the eight street cars of World.build (model, centre, yaw of the call) and the bus of details.js (0.4 to 2.7 m high)
+const STREET_CARS = [
+  ['model3', -9, 3.4, 0], ['modelY', 9.5, -3.2, 0], ['roadster17', 2.6, 12.5, Math.PI / 2], ['modelY', -3.2, -12, Math.PI / 2],
+  ['roadster08', 0, 24, Math.PI / 2], ['cyber3', -20, -4, 0], ['model3', 20, 4.2, 0], ['roadster26', 3.4, -30, Math.PI / 2],
+];
+
+test('routes: the snapshot holds the street cars and the bus at the size of their models, and every loop keeps 0.8 m from them', () => {
+  const all = streetColliders(), mine = [];
+  const find = (what, x, z, sx, sz, y0, y1) => {
+    const hits = all.filter((c) => Math.abs((c.minX + c.maxX) / 2 - x) < 1e-3 && Math.abs((c.minZ + c.maxZ) / 2 - z) < 1e-3
+      && Math.abs(c.minY - y0) < 1e-3 && Math.abs(c.maxY - y1) < 1e-3);
+    assert.equal(hits.length, 1, what + ': one box at ' + x + ', ' + z);
+    near(hits[0].maxX - hits[0].minX, sx, 2e-3, what + ' along x'); near(hits[0].maxZ - hits[0].minZ, sz, 2e-3, what + ' along z');
+    mine.push(hits[0]);
+  };
+  for (const [id, x, z, yaw] of STREET_CARS) { const k = colliderOf(id, yaw); find(id, x, z, k.sx, k.sz, 0, k.h); }
+  const bus = colliderOf('cyberbus', -Math.PI / 2);
+  find('bus', 2.5, -38.5, bus.sx, bus.sz, 0.4, 2.7);
+  assert.equal(mine.length, 9);
+  for (const def of ROUTES) {
+    const gap = routeClearance(buildRoute(def), mine, 0.25);
+    assert.ok(gap >= 0.8, def.id + ': ' + gap.toFixed(3) + ' m from the cars and the bus');
+  }
+});

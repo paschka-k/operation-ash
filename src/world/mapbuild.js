@@ -19,13 +19,13 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { layoutColliders, buildingColliders, buildingOpenings, PIECE_SHAPES, STOREY, surfaceOf } from '../core/mapgen.js';
+import { layoutColliders, buildingColliders, buildingOpenings, PIECE_SHAPES, STOREY, surfaceOf, pieceSeed } from '../core/mapgen.js';
 import { MAP_IDS } from '../core/maps.js';
 import { atmosphereFor } from '../core/atmosphere.js';
 import { pbrMaterial, themeTextureSet } from '../render/materials.js';
 import { addInteriors, addDetails, decorMaterials } from './details.js';
 import { buildVehicle } from './fleet.js';
-import { pickVehicle, pickPaint, placeOf, vehicleOf } from '../core/fleet.js';
+import { pickPaint, vehicleOf } from '../core/fleet.js';
 
 const QUARTER = Math.PI / 2;
 const TAU = Math.PI * 2;
@@ -299,25 +299,24 @@ function oquad(w, p, cx, cy, cz, sw, sh, mat, ry = 0, rx = 0) {
 const PIECE_PAINT = { metalGray: 'silver', metalRed: 'red', metalYellow: 'white' };
 
 /**
- * A car or bus piece drawn as a model of the set (wave 15, world/fleet.js) that fits its place: the piece's
- * collider and the free margin layouts keep round it (core/fleet placeOf). The nose turns by the piece's
- * yaw, half of them the other way. Burnt where a fire of the layout burns on it or its look is char. Returns
- * false when no model fits (the caller draws the shape).
+ * A car or bus piece drawn as the model of the set (wave 15, world/fleet.js) the layout chose for it: p.model,
+ * whose footprint is the piece's collider (core/mapgen standVehicle). The nose turns by the piece's yaw, half
+ * of them the other way. Burnt where a fire of the layout burns on it or its look is char. Returns false when
+ * the layout gave it no model (the caller draws the shape).
  */
-function fleetPiece(w, p, slot, i) {
-  const place = placeOf(p.w, p.d);
-  const seed = Math.round(p.x * 10) * 31 + Math.round(p.z * 10) * 17 + i;
-  const id = pickVehicle(slot, place.w, place.d, seed);
+function fleetPiece(w, p, i) {
+  const id = p.model;
   if (!id) return false;
+  const seed = pieceSeed(p, i), bus = p.type === 'bus';
   const fire = (w.layout.fires || []).some((f) => Math.abs(f.x - p.x) < 0.3 && Math.abs(f.z - p.z) < 0.3);
   const burnt = fire || p.kind === 'metalChar';
   const yaw = quarterOf(p.yaw) * QUARTER + (seed % 2 ? Math.PI : 0);
-  const tarp = !burnt && slot !== 'bus' && i % 3 === 0 ? 1 + (Math.abs(seed) % 4) : 0;
+  const tarp = !burnt && !bus && i % 3 === 0 ? 1 + (Math.abs(seed) % 4) : 0;
   const v = vehicleOf(id), want = PIECE_PAINT[p.kind];
   // the piece's colour when the model comes in it, else one of the model's own
   const paint = burnt ? undefined : v.look.paints.includes(want) ? want : pickPaint(id, seed);
   buildVehicle(w, id, { x: p.x, y: p.y || 0, z: p.z, yaw, state: burnt ? 'burnt' : 'parked', paint, tarp, seed });
-  if (!v.look.open) snowCap(w, p, 0, v.height - 0.02, 0, v.length * (slot === 'bus' ? 0.9 : 0.3), v.width * 0.55);
+  if (!v.look.open) snowCap(w, p, 0, v.height - 0.02, 0, v.length * (bus ? 0.9 : 0.3), v.width * 0.55);
   return true;
 }
 
@@ -422,12 +421,12 @@ export const PIECE_DRAW = {
     snowCap(w, p, 0, H, 0, W - 0.1, D - 0.1);
   },
   car(w, p, mat, i) {
-    // wave 15: a model of the set that fits the place (world/fleet.js); burnt where a fire burns on it or its
-    // paint is char, every third of the others under a tarpaulin (as the block's covered cars)
-    if (!fleetPiece(w, p, ['car', 'sport'], i)) drawPieceShape(w, p, mat);
+    // wave 15: a model of the set (world/fleet.js), the one the layout chose; burnt where a fire burns on it or
+    // its paint is char, every third of the others under a tarpaulin (as the block's covered cars)
+    if (!fleetPiece(w, p, i)) drawPieceShape(w, p, mat);
   },
   bus(w, p, mat, i) {
-    if (!fleetPiece(w, p, 'bus', i)) drawPieceShape(w, p, mat);
+    if (!fleetPiece(w, p, i)) drawPieceShape(w, p, mat);
   },
   jersey(w, p, mat) {
     if (useScan(w, 'concrete_barrier') && w.scan('concrete_barrier', p.x, p.z, quarterOf(p.yaw) % 2 === 0 ? 0 : QUARTER)) return;

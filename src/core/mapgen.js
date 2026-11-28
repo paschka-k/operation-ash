@@ -26,6 +26,9 @@
 //   +z points to (sin yaw, cos yaw). kind is the look (material) for the world layer. The generator fills
 //   every field. PIECE_SHAPES[type](piece) are the colliders of a piece. Water may carry `wall`: the height
 //   it is walled off to over its surface (the port's sea), invisible and passed by bullets.
+//   A car or a bus also carries `model`, the id of the model of core/fleet that stands there (picked from the
+//   piece's own seed, never from the generator's random numbers); its w x d are that model's footprint and its
+//   collider is the model's box, so the body does not stand out of it (wave 17).
 //
 // Collider boxes are makeBox boxes (core/collision) plus `part` ('wall' | 'floor' | 'roof' | 'parapet' |
 // 'partition' | 'piece' | 'perimeter') and `ref` (index of the building or the piece).
@@ -34,6 +37,7 @@ import { makeRng, clamp } from './math.js';
 import { makeBox, boxFromMinMax } from './collision.js';
 import { NavGrid } from './nav.js';
 import { buildRoute, levelRoutes, ROUTE_KEEP_CLEAR } from './routes.js';
+import { FLEET, pickVehicle, fitsPlace, placeOf, colliderOf, footprintOf, COLLIDER_H } from './fleet.js';
 
 const HALF = 45;
 /** Everything but the perimeter stays this far inside the arena. */
@@ -65,6 +69,31 @@ const SIZES = {
   snowbank: [3, 0.9, 1.6], sign: [6, 5, 0.4], neon: [2, 1, 0.2], water: [90, 0.1, 10], quay: [88, 1.3, 0.6], box: [1, 1, 1],
 };
 
+/** The classes of the set (core/fleet) a car or a bus piece may be a model of. */
+const VEHICLE_SLOTS = { car: ['car', 'sport'], bus: 'bus' };
+
+/**
+ * The seed of a piece: from where it stands and its number in the layout, never from the generator's random numbers.
+ * The world layer takes the flip of the nose, the tarpaulin and the paint of a vehicle from it as well.
+ */
+export const pieceSeed = (p, i) => Math.round(p.x * 10) * 31 + Math.round(p.z * 10) * 17 + i;
+
+/** The ground a model takes, m2. */
+const areaOf = (id) => { const f = footprintOf(id); return f.length * f.width; };
+
+/**
+ * The models a car or bus piece p, number i, may stand as, the best first: the one its seed picks among those that
+ * fit the place its sizes reserve, then the smaller ones of the same classes that fit it, the biggest of them first.
+ */
+function vehiclesFor(p, i) {
+  const place = placeOf(p.w, p.d), slots = [].concat(VEHICLE_SLOTS[p.type]);
+  const first = pickVehicle(slots, place.w, place.d, pieceSeed(p, i));
+  if (!first) return [];
+  const smaller = FLEET.filter((v) => slots.includes(v.slot) && fitsPlace(v, place.w, place.d) && areaOf(v.id) < areaOf(first))
+    .sort((a, b) => areaOf(b.id) - areaOf(a.id));
+  return [first, ...smaller.map((v) => v.id)];
+}
+
 /** The surface a material kind sounds and splinters like (collider `kind`). */
 export function surfaceOf(kind = '') {
   const k = String(kind).toLowerCase();
@@ -90,6 +119,12 @@ function lbox(p, lx, ly, lz, w, h, d, props = {}) {
   return makeBox(x, (p.y || 0) + ly + h / 2, z, ww, h, dd, props);
 }
 const solidOf = (p, kind) => [lbox(p, 0, 0, 0, p.w, p.h, p.d, { kind })];
+/** The box of a car or bus piece from y0 up, h high: its model's (core/fleet colliderOf), or the piece's own sizes when it has none. */
+function vehicleBox(p, y0, h) {
+  const c = p.model && colliderOf(p.model, p.yaw);
+  if (!c) return lbox(p, 0, y0, 0, p.w, h, p.d, { kind: 'metal' });
+  return makeBox(p.x, (p.y || 0) + y0 + h / 2, p.z, c.sx, h, c.sz, { kind: 'metal' });
+}
 /** n positions spread evenly from a to b (both ends included). */
 const spread = (a, b, n) => (n <= 1 ? [(a + b) / 2] : Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1)));
 /** Corner legs of a deck, plus legs at the quarter points of a long side (the middle stays free for stairs). */
@@ -109,8 +144,8 @@ const frameColumns = (len) => spread(-len / 2 + 0.225, len / 2 - 0.225, Math.cei
 /** The colliders of every type of piece, from the piece alone (no randomness). */
 export const PIECE_SHAPES = {
   container: (p) => solidOf(p, 'metal'),
-  car: (p) => [lbox(p, 0, 0, 0, p.w, Math.min(p.h, 0.9), p.d, { kind: 'metal' })],
-  bus: (p) => [lbox(p, 0, 0.35, 0, p.w, p.h - 0.35, p.d, { kind: 'metal' })],
+  car: (p) => [vehicleBox(p, 0, Math.min(p.h, COLLIDER_H))],
+  bus: (p) => [vehicleBox(p, 0.35, p.h - 0.35)],
   jersey: (p) => solidOf(p, 'concrete'),
   sandbags: (p) => solidOf(p, 'sand'),
   hedgehog: (p) => solidOf(p, 'metal'),
@@ -583,7 +618,10 @@ class Plan {
   }
   pointLoopGap(x, z) { return this.loopGap({ x0: x, x1: x, z0: z, z1: z }); }
 
-  /** Why these boxes cannot stand here, or null. allow: keys of things they may touch. */
+  /**
+   * Why these boxes cannot stand here, or null. allow: keys of things they may touch. spacing: the gap kept to other
+   * pieces (0.6), apron: to buildings (0.8), loopGap: to the rider loops (1.6).
+   */
   blockedBy(boxes, o) {
     for (const c of boxes) {
       const r = boxRect(c);
@@ -592,7 +630,7 @@ class Plan {
       if (c.minY >= 2 || c.maxY <= 0.05) continue;
       for (const q of this.rects) {
         const allowed = o.allow && o.allow.includes(q.key);
-        const pad = allowed ? 0 : q.kind === 'building' ? 0.8 : (o.spacing ?? 0.6);
+        const pad = allowed ? 0 : q.kind === 'building' ? (o.apron ?? 0.8) : (o.spacing ?? 0.6);
         if (rectHit(r, q, pad)) return 'hits ' + q.key;
       }
       for (const zr of this.doorZones) if (rectHit(r, zr)) return 'blocks a door';
@@ -623,13 +661,32 @@ class Plan {
       w: rd(o.w ?? w), h: rd(o.h ?? h), d: rd(o.d ?? d), kind: o.kind ?? this.kindFor(type),
     };
     if (o.wall > 0) p.wall = rd(o.wall);   // water only: how high it is walled off (PIECE_SHAPES.water)
-    const boxes = PIECE_SHAPES[type](p);
+    let boxes = PIECE_SHAPES[type](p);
     const why = this.blockedBy(boxes, o);
     if (why) return this.fail(o, `${type} at ${rd(x)}, ${rd(z)} ${why}`);
     const ref = this.pieces.length;
+    if (VEHICLE_SLOTS[type]) boxes = this.standVehicle(p, ref, boxes, o);
     this.pieces.push(p);
     for (const c of boxes) if (c.minY < 2 && c.maxY > 0.05) this.rects.push({ ...boxRect(c), kind: 'piece', key: 'p' + ref });
     return ref;
+  }
+
+  /**
+   * A car or a bus is placed as before: its place is the box of its sizes, kept clear of everything as every piece is.
+   * Then it stands in that place as the model its seed picks (no random numbers), and the piece takes the model's
+   * footprint and box. The body may stand as much as PLACE_MARGIN (0.3 m) out of the place, so there it keeps the
+   * loops 1.2 m off and clear of what is solid, not the 0.6 m the pieces keep apart. When the body is in the way
+   * (of the strip before a door, say), a smaller model of the same class is tried; when none fits, the piece keeps
+   * the box of its place and no model (the world layer draws that box). Returns the boxes of the piece.
+   */
+  standVehicle(p, ref, placeBoxes, o) {
+    for (const id of vehiclesFor(p, ref)) {
+      const f = footprintOf(id), q = { ...p, model: id, w: f.length, d: f.width }, boxes = PIECE_SHAPES[p.type](q);
+      if (this.blockedBy(boxes, { ...o, spacing: 0.2, apron: 0.2, loopGap: ROUTE_KEEP_CLEAR })) continue;
+      Object.assign(p, { model: id, w: f.length, d: f.width });
+      return boxes;
+    }
+    return placeBoxes;
   }
 
   /** Up to n random pieces of the given types inside a rectangle; options per type in o. */

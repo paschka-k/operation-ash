@@ -18,7 +18,7 @@ import { routesFor, onRoute, ROUTE_KEEP_CLEAR } from '../core/routes.js';
 import { generateLayout } from '../core/mapgen.js';
 import { buildGenerated, placeLayout, MAP_SEEDS } from './mapbuild.js';
 import { buildVehicle } from './fleet.js';
-import { vehicleOf, pickVehicle, placeOf } from '../core/fleet.js';
+import { vehicleOf, pickVehicle, placeOf, colliderOf, footprintOf } from '../core/fleet.js';
 
 const STOREY = 3.4;
 
@@ -31,7 +31,7 @@ const PAINT_BY_MAT = { metalGray: 'silver', metalRed: 'red', metalYellow: 'white
  * the spawn and supply points, the player's start and the crates and barrels of World._places.
  * yaw: 0 nose to +x, PI nose to -x, PI/2 nose to -z, -PI/2 nose to +z.
  */
-const PARKING = [
+export const PARKING = [
   { id: 'semi', x: 31.5, z: 15.5, yaw: Math.PI, paint: 'white' },          // the tractor by the container yard
   { id: 'cyberroadster', x: 14.8, z: 9.6, yaw: 0 },
   { id: 'modelS', x: -27.5, z: 7.7, yaw: Math.PI, paint: 'black' },
@@ -42,17 +42,22 @@ const PARKING = [
 
 /**
  * The colliders of a parked model in its own frame (x along it): [x0, x1, y0, y1, half width]. A car is
- * waist-high cover like the block's cars always were; the van, the pickup and the tractor get their cab too.
+ * waist-high cover like the block's cars always were, the box colliderOf gives (the body and the tyres that
+ * stand out of it, so a bumper is hit and walked against); the van, the pickup and the tractor get their cab
+ * too. The low boxes of the three of them keep 4 cm of the body outside (wave 17: at most 5 cm may stand out).
  */
 function parkedBoxes(v) {
-  const L = v.length / 2, hw = v.width / 2;
+  const f = footprintOf(v.id), L = f.length / 2, hw = f.width / 2, e = 0.04;
   switch (v.id) {
-    case 'semi': return [[0.55, L - 0.1, 0, 3.6, hw - 0.05], [-L + 0.1, 0.55, 0, 1.3, hw - 0.1]];
-    case 'badger': return [[-L + 0.1, L - 0.1, 0, 1.0, hw - 0.03], [-L + 0.15, L - 0.9, 1.0, 2.0, hw - 0.08]];
-    case 'cybertruck': return [[-L + 0.1, L - 0.1, 0, 1.15, hw - 0.03], [-0.9, 1.3, 1.15, 1.7, hw - 0.2]];
-    default: return [[-L + 0.12, L - 0.12, 0, 0.9, hw - 0.03]];
+    case 'semi': return [[0.55, L - e, 0, 3.6, hw - e], [-L + e, 0.55, 0, 1.3, hw - e]];
+    case 'badger': return [[-L + e, L - e, 0, 1.0, hw - 0.03], [-L + 0.15, L - 0.9, 1.0, 2.0, hw - 0.08]];
+    case 'cybertruck': return [[-L + e, L - e, 0, 1.15, hw - 0.03], [-0.9, 1.3, 1.15, 1.7, hw - 0.2]];
+    default: return [[-L, L, 0, colliderOf(v.id).h, hw]];
   }
 }
+
+/** The seed of a street spot of the block, from where it is (never world.rng: its calls are the block's looks). */
+const spotSeed = (cx, cz) => Math.round(cx * 10) * 31 + Math.round(cz * 10) * 17;
 
 function bakeBoxGeometry(w, h, d, cx, cy, cz, rx, ry, rz, texW, texH) {
   const g = new THREE.BoxGeometry(w, h, d);
@@ -747,39 +752,44 @@ export class World {
   }
 
   /**
-   * A car on a street of the block: the collider of always (4.3 x 1.8, 0.9 m high), drawn as a model of the
-   * set (world/fleet.js). look: {id, state, paint, flip, tarp}; without it the model comes from the spot's
-   * own seed (never world.rng) and a car in metalChar is a burnt one.
+   * A car on a street of the block, drawn as a model of the set (world/fleet.js) and boxed as that model: its
+   * footprint turned by yaw, 0.9 m high (core/fleet colliderOf; wave 17, it was 4.3 x 1.8 whatever the model).
+   * look: {id, state, paint, flip, tarp}; without it the model comes from the spot's own seed (never
+   * world.rng) and a car in metalChar is a burnt one.
    */
   car(cx, cz, yaw = 0, paint = this.m.metalChar, look = null) {
-    const alongX = Math.abs(Math.sin(yaw)) < 0.5;
-    const L = 4.3, Wd = 1.8;
-    const w = alongX ? L : Wd, d = alongX ? Wd : L;
+    const id = this._modelAt(cx, cz, look), alongX = Math.abs(Math.sin(yaw)) < 0.5;
+    const k = colliderOf(id, yaw);
     // collider covers body and cabin
-    const c = makeBox(cx, 0.45, cz, w, 0.9, d, { kind: 'metal' });
+    const c = makeBox(cx, k.h / 2, cz, k.sx, k.h, k.sz, { kind: 'metal' });
     this.addCollider(c);
     // the two small objects the cabin of the old box car counted for countVisibleItems
-    if (this.items) for (let k = 0; k < 2; k++) this.items.push(cx + (alongX ? -0.2 : 0), 1.1, cz + (alongX ? 0 : -0.2));
-    this._parked(cx, cz, alongX, paint, look);
+    if (this.items) for (let n = 0; n < 2; n++) this.items.push(cx + (alongX ? -0.2 : 0), 1.1, cz + (alongX ? 0 : -0.2));
+    this._parked(id, cx, cz, alongX, paint, look);
     this.fireSpots.push({ x: cx, z: cz });
     return c;
   }
 
-  /** A car left under a tarpaulin: the same collider, a model of the set with a tarpaulin over its back half (no scan). */
+  /** A car left under a tarpaulin: the collider of its model, a model of the set with a tarpaulin over its back half (no scan). */
   coveredCar(cx, cz, yaw = 0, paint = this.m.metalChar, look = null) {
-    const alongX = Math.abs(Math.sin(yaw)) < 0.5;
-    const c = makeBox(cx, 0.45, cz, alongX ? 4.3 : 1.8, 0.9, alongX ? 1.8 : 4.3, { kind: 'metal' });
+    const id = this._modelAt(cx, cz, look), alongX = Math.abs(Math.sin(yaw)) < 0.5;
+    const k = colliderOf(id, yaw);
+    const c = makeBox(cx, k.h / 2, cz, k.sx, k.h, k.sz, { kind: 'metal' });
     this.addCollider(c);
-    this._parked(cx, cz, alongX, paint, { tarp: 1 + (Math.round(Math.abs(cx * 3 + cz * 7)) % 4), state: 'parked', ...(look || {}) });
+    this._parked(id, cx, cz, alongX, paint, { tarp: 1 + (Math.round(Math.abs(cx * 3 + cz * 7)) % 4), state: 'parked', ...(look || {}) });
     return c;
   }
 
-  /** The model on a street spot of 4.3 x 1.8 (car, coveredCar): from look, or picked by the spot's seed. */
-  _parked(cx, cz, alongX, mat, look) {
-    const o = look || {};
-    const seed = Math.round(cx * 10) * 31 + Math.round(cz * 10) * 17;
+  /** The model of a street spot of the block (car, coveredCar): the id its look names, else the one the spot's seed picks. */
+  _modelAt(cx, cz, look) {
     const place = placeOf(4.3, 1.8);
-    const id = o.id || pickVehicle(['car', 'sport'], place.w, place.d, seed);
+    return (look && look.id) || pickVehicle(['car', 'sport'], place.w, place.d, spotSeed(cx, cz));
+  }
+
+  /** The model id on a street spot (car, coveredCar), in the state and paint of its look. */
+  _parked(id, cx, cz, alongX, mat, look) {
+    const o = look || {};
+    const seed = spotSeed(cx, cz);
     const name = Object.keys(this.m).find((k) => this.m[k] === mat);
     const state = o.state || (mat === this.m.metalChar ? 'burnt' : 'parked');
     const yaw = (alongX ? 0 : Math.PI / 2) + (o.flip ? Math.PI : 0);
@@ -797,7 +807,7 @@ export class World {
     for (const p of PARKING) {
       const v = vehicleOf(p.id);
       const q = ((Math.round(p.yaw / (Math.PI / 2)) % 4) + 4) % 4, co = [1, 0, -1, 0][q], si = [0, 1, 0, -1][q];
-      const along = q % 2 === 0, sx = along ? v.length : v.width, sz = along ? v.width : v.length;
+      const along = q % 2 === 0, { sx, sz } = colliderOf(p.id, p.yaw);
       if (!this.fits(p.x, p.z, sx, sz, 0.2)) continue;
       let clear = true;
       for (let u = -0.5; u <= 0.5 && clear; u += 0.125) {
