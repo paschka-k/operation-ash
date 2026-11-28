@@ -2,7 +2,7 @@
 // the hit test and the one-role-per-finger machine. Everything is plain data: no DOM, no three.js.
 import { test, assert, near } from '../harness.mjs';
 import {
-  BUTTON_KIND, TOUCH_ACTIONS, queryFlag, touchQuery, touchModeFor, qualityFor, scansFor,
+  BUTTON_KIND, TOUCH_ACTIONS, queryFlag, touchQuery, touchModeFor, qualityFor, qualityToKeep, scansFor,
   stickRead, stepSprint, lookStep,
   createFingers, fingerDown, fingerMove, fingerUp, fingersClear, buttonHeld, stickOf, takeLook,
   touchLayout, hitTest, slotStripLayout,
@@ -79,6 +79,19 @@ test('a touch device starts light until the player chooses: low quality, no phot
   assert.equal(scansFor({ touch: false, search: '?noscans', setting: true, chosen: false }), false);
   assert.equal(scansFor({ touch: true, search: '?scans&noscans', setting: true, chosen: true }), false, 'noscans wins');
   assert.equal(TOUCH.pixelCap, 1.5);
+});
+
+test('the quality the settings file keeps: what it had, for as long as the light quality is only the touch default', () => {
+  // started on a phone: 'low' in memory, 'high' in the file, nothing chosen
+  const started = { light: true, chosen: false, quality: TOUCH.quality, saved: 'high' };
+  assert.equal(qualityToKeep(started), 'high', 'the file keeps what the mouse and keyboard had');
+  // the touch mode is switched off at run time: the quality in memory is still the light default, and still no choice
+  assert.equal(qualityToKeep({ ...started, quality: 'low' }), 'high', 'turning the touch controls off does not lose it');
+  // the player picked a quality himself: that is what is kept
+  assert.equal(qualityToKeep({ ...started, chosen: true, quality: 'medium' }), 'medium');
+  // a desktop never had a light default: every change is kept, the automatic drop of the quality too
+  assert.equal(qualityToKeep({ light: false, chosen: false, quality: 'low', saved: 'high' }), 'low');
+  assert.equal(qualityToKeep({ light: false, chosen: true, quality: 'high', saved: 'medium' }), 'high');
 });
 
 // --------------------------------------------------------------------- the stick
@@ -261,53 +274,84 @@ test('fingers: clear lets go of everything', () => {
 });
 
 // ------------------------------------------------------------------------ the layout
-test('the layout of every phone window: big enough, inside the window, apart from each other and from the HUD', () => {
-  for (const [w, h, safe] of WINDOWS) {
-    {
-      const L = touchLayout(w, h, safe);
-      const where = ` at ${w}x${h}${safe.left ? ' with a notch' : ''}`;
-      const names = Object.keys(L.buttons);
-      for (const n of ['fire', 'aim', 'jump', 'crouch', 'reload', 'grenade', 'prev', 'next', 'pause', 'map', 'weapons']) {
-        assert.ok(L.buttons[n], 'the layout has ' + n + where);
-      }
-      for (const n of names) {
-        const b = L.buttons[n], bb = box(b);
-        assert.ok(bb.w >= TOUCH.minTarget - 1e-9 && bb.h >= TOUCH.minTarget - 1e-9, `${n} is at least ${TOUCH.minTarget} px${where}: ${bb.w}x${bb.h}`);
-        assert.ok(bb.x >= (safe.left || 0) - 1e-9 && bb.y >= (safe.top || 0) - 1e-9, `${n} is inside the safe area (left, top)${where}`);
-        assert.ok(bb.x + bb.w <= w - (safe.right || 0) + 1e-9 && bb.y + bb.h <= h - (safe.bottom || 0) + 1e-9, `${n} is inside the safe area (right, bottom)${where}`);
-      }
-      for (let i = 0; i < names.length; i++) {
-        for (let j = i + 1; j < names.length; j++) {
-          assert.ok(!touches(L.buttons[names[i]], L.buttons[names[j]]), `${names[i]} and ${names[j]} do not overlap${where}`);
-        }
-      }
-      // what the HUD keeps: the buttons stay off every part of it that is not itself a button
-      for (const part of ['radar', 'health', 'ammo', 'score', 'wave', 'feed']) {
-        const z = L.hud[part];
-        assert.ok(z && z.w > 0 && z.h > 0, 'the HUD part ' + part + ' has a place' + where);
-        for (const n of names) {
-          if (n === 'map' || n === 'weapons') continue;   // the radar and the ammunition block are themselves those buttons
-          assert.ok(!touches(L.buttons[n], rect(z)), `${n} does not cover the ${part}${where}`);
-        }
-      }
-      // the HUD parts keep out of each other too, and stay inside the window
-      const parts = Object.keys(L.hud).filter((p) => L.hud[p] && L.hud[p].w > 0);
-      for (const p of parts) {
-        const z = L.hud[p];
-        assert.ok(z.x >= -1e-9 && z.y >= -1e-9 && z.x + z.w <= w + 1e-9 && z.y + z.h <= h + 1e-9, `the ${p} is in the window${where}`);
-      }
-      for (const [a, b] of [['radar', 'wave'], ['wave', 'score'], ['radar', 'health'], ['health', 'ammo'], ['score', 'feed'], ['radar', 'feed'], ['wave', 'feed']]) {
-        assert.ok(!overlap(L.hud[a], L.hud[b]), `the ${a} and the ${b} do not overlap${where}`);
-      }
-      // the banner and the boss bar (centred, with equal margins) stay clear of the radar, the score and the feed
-      assert.equal(L.banner.left, L.banner.right, 'centred' + where);
-      assert.ok(L.banner.left >= L.hud.radar.x + L.hud.radar.w, 'the banner clears the radar' + where);
-      assert.ok(w - L.banner.right <= L.hud.score.x && w - L.banner.right <= L.hud.feed.x, 'the banner clears the score and the feed' + where);
-      assert.ok(w - L.banner.left - L.banner.right >= 160, 'and is wide enough for a title' + where);
-      // the radar is the map button, the ammunition block is the weapons button
-      assert.deepEqual(box(L.buttons.map), { x: L.hud.radar.x, y: L.hud.radar.y, w: L.hud.radar.w, h: L.hud.radar.h });
-      assert.ok(L.hud.radar.w >= TOUCH.radar.min - 1e-9 && L.hud.radar.w <= TOUCH.radar.max + 1e-9);
+const HUD_PARTS = ['radar', 'health', 'ammo', 'score', 'wave', 'feed'];
+
+/** What is wrong with the layout of one window: a list of sentences, empty when the contract holds. */
+function layoutProblems(w, h, safe) {
+  const bad = [];
+  const where = ` at ${w}x${h}${safe.left ? ' with a notch' : ''}`;
+  const L = touchLayout(w, h, safe);
+  const names = Object.keys(L.buttons);
+  for (const n of ['fire', 'aim', 'jump', 'crouch', 'reload', 'grenade', 'prev', 'next', 'pause', 'map', 'weapons']) {
+    if (!L.buttons[n]) bad.push('the layout has no ' + n + where);
+  }
+  for (const n of names) {
+    const bb = box(L.buttons[n]);
+    if (bb.w < TOUCH.minTarget - 1e-9 || bb.h < TOUCH.minTarget - 1e-9) bad.push(`${n} is under ${TOUCH.minTarget} px${where}: ${bb.w}x${bb.h}`);
+    if (bb.x < (safe.left || 0) - 1e-9 || bb.y < (safe.top || 0) - 1e-9) bad.push(`${n} is outside the safe area (left, top)${where}`);
+    if (bb.x + bb.w > w - (safe.right || 0) + 1e-9 || bb.y + bb.h > h - (safe.bottom || 0) + 1e-9) bad.push(`${n} is outside the safe area (right, bottom)${where}`);
+  }
+  for (let i = 0; i < names.length; i++) {
+    for (let j = i + 1; j < names.length; j++) {
+      if (touches(L.buttons[names[i]], L.buttons[names[j]])) bad.push(`${names[i]} and ${names[j]} overlap${where}`);
     }
+  }
+  // what the HUD keeps: the buttons stay off every part of it that is not itself a button
+  for (const part of HUD_PARTS) {
+    const z = L.hud[part];
+    if (!(z && z.w > 0 && z.h > 0)) { bad.push('the HUD part ' + part + ' has no place' + where); continue; }
+    for (const n of names) {
+      if (n === 'map' || n === 'weapons') continue;   // the radar and the ammunition block are themselves those buttons
+      if (touches(L.buttons[n], rect(z))) bad.push(`${n} covers the ${part}${where}`);
+    }
+    if (z.x < -1e-9 || z.y < -1e-9 || z.x + z.w > w + 1e-9 || z.y + z.h > h + 1e-9) bad.push(`the ${part} is not in the window${where}`);
+  }
+  // the HUD parts keep out of each other, every pair of them
+  for (let i = 0; i < HUD_PARTS.length; i++) {
+    for (let j = i + 1; j < HUD_PARTS.length; j++) {
+      if (overlap(L.hud[HUD_PARTS[i]], L.hud[HUD_PARTS[j]])) bad.push(`the ${HUD_PARTS[i]} and the ${HUD_PARTS[j]} overlap${where}`);
+    }
+  }
+  // the banner and the boss bar (centred, with equal margins) stay clear of the radar, the score and the feed
+  if (L.banner.left !== L.banner.right) bad.push('the banner is not centred' + where);
+  if (L.banner.left < L.hud.radar.x + L.hud.radar.w) bad.push('the banner is over the radar' + where);
+  if (w - L.banner.right > L.hud.score.x || w - L.banner.right > L.hud.feed.x) bad.push('the banner is over the score or the feed' + where);
+  if (w - L.banner.left - L.banner.right < 160) bad.push('the banner is too narrow for a title' + where + ': ' + (w - L.banner.left - L.banner.right));
+  // the radar is the map button, the ammunition block is the weapons button
+  const mb = box(L.buttons.map);
+  if (mb.x !== L.hud.radar.x || mb.y !== L.hud.radar.y || mb.w !== L.hud.radar.w || mb.h !== L.hud.radar.h) bad.push('the map button is not the radar' + where);
+  const radarMin = L.compact ? TOUCH.radar.compactMin : TOUCH.radar.min;   // a little smaller when the health stands under it
+  if (L.hud.radar.w < radarMin - 1e-9 || L.hud.radar.w > TOUCH.radar.max + 1e-9) bad.push('the radar is ' + L.hud.radar.w + ' px' + where);
+  // the kill feed holds at least one line of its own, in the room above the buttons
+  if (!(L.feed.lines >= 1 && L.feed.lines <= 5)) bad.push('the feed shows ' + L.feed.lines + ' lines' + where);
+  if (L.hud.feed.h < L.feed.lines * L.feed.lineH + (L.feed.lines - 1) * L.feed.gap - 1e-9) bad.push('the feed is too low for its lines' + where);
+  return bad;
+}
+
+test('the layout of every phone window: big enough, inside the window, apart from each other and from the HUD', () => {
+  const bad = [];
+  for (const [w, h, safe] of WINDOWS) bad.push(...layoutProblems(w, h, safe));
+  assert.deepEqual(bad, []);
+});
+
+test('the layout holds in every window from 540x280 to 950x420, with a notch and without, not just in four of them', () => {
+  const bad = [];
+  let n = 0;
+  for (const safe of [{}, NOTCH]) {
+    for (let w = 540; w <= 950; w += 10) {
+      for (let h = 280; h <= 420; h += 10) { bad.push(...layoutProblems(w, h, safe)); n++; }
+    }
+  }
+  assert.equal(n, 2 * 42 * 15);
+  assert.equal(bad.length, 0, bad.length + ' problems, the first ten:\n' + bad.slice(0, 10).join('\n'));
+});
+
+test('the layout: a short window still has room for the kill feed, and the feed never reaches a button', () => {
+  const tall = touchLayout(844, 390, {}), small = touchLayout(540, 280, NOTCH);
+  assert.equal(tall.feed.lines, 5, 'five lines fit on a phone of the usual size');
+  assert.ok(small.feed.lines >= 1 && small.feed.lines < 5, 'a notched small window shows fewer lines: ' + small.feed.lines);
+  for (const L of [tall, small]) {
+    for (const n of ['jump', 'crouch', 'grenade', 'fire', 'aim', 'reload']) assert.ok(!touches(L.buttons[n], rect(L.hud.feed)), n);
   }
 });
 
@@ -404,3 +448,4 @@ test('TOUCH numbers: every button is made at least as big as a finger needs', ()
   assert.ok(TOUCH.sprintOn > TOUCH.sprintOff, 'the sprint has hysteresis');
   assert.ok(TOUCH.stickDeadzone < TOUCH.stickOuter);
 });
+

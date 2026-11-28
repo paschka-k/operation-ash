@@ -6,7 +6,7 @@ import {
   ROCKET, WEAPON_SPECS, WEAPON_ORDER, START_WEAPONS, EXPLOSION, UPGRADE, reserveMax, upgradedSpec, waveTier, waveHpMult,
   applyAmmoPickup, ENEMY_TYPES,
 } from '../../src/core/rules.js';
-import { aimPoint, launchRocket, stepRocket, rocketBlast, rocketSelfDamage } from '../../src/core/rocket.js';
+import { aimPoint, launchRocket, stepRocket, rocketBlast, rocketSelfDamage, scorchesWall } from '../../src/core/rocket.js';
 import { makeBox } from '../../src/core/collision.js';
 import { createEnemy } from '../../src/core/ai.js';
 import { applyDamage } from '../../src/core/combat.js';
@@ -104,6 +104,60 @@ test('rocket launch: pressed against a wall it starts in front of the face, not 
   assert.ok(hit.z > -0.4, 'blows up on this side of the wall: ' + hit.z);
 });
 
+/**
+ * The mouth of the tube as the game finds it (shooting.js fireRocket): a point ROCKET.muzzleDepth metres from the eye, on
+ * the line to where the barrel shows on screen, a little right of and below the line of sight.
+ */
+function mouth(eyeAt, dir) {
+  const right = unit({ x: -dir.z, y: 0, z: dir.x });           // dir x up
+  const up = { x: right.y * dir.z - right.z * dir.y, y: right.z * dir.x - right.x * dir.z, z: right.x * dir.y - right.y * dir.x };
+  const v = unit({ x: dir.x + right.x * 0.18 - up.x * 0.18, y: dir.y + right.y * 0.18 - up.y * 0.18, z: dir.z + right.z * 0.18 - up.z * 0.18 });
+  return { x: eyeAt.x + v.x * ROCKET.muzzleDepth, y: eyeAt.y + v.y * ROCKET.muzzleDepth, z: eyeAt.z + v.z * ROCKET.muzzleDepth };
+}
+
+test('rocket launch: against a wall closer than the muzzle it never flies back at the shooter, it goes off on this side of the wall', () => {
+  // the eye stands (0.3, 0.6, 0.85 m) from a wall: standing (1.62) and crouched (0.92), looking level and a little up
+  for (const eyeY of [1.62, 0.92]) {
+    for (const pitch of [0, 0.4]) {
+      for (const dist of [0.3, 0.6, 0.85, 0.89]) {
+        const where = ` eye ${eyeY}, pitch ${pitch}, wall at ${dist} m`;
+        const e = { x: 0, y: eyeY, z: 0 }, dir = unit({ x: 0, y: Math.sin(pitch), z: -Math.cos(pitch) });
+        const face = dist * Math.cos(pitch);                                 // the crosshair is `dist` metres along the line of sight
+        const wall = makeBox(0, 3, -(face + 0.2), 12, 8, 0.4);              // face at z = -face
+        const colliders = [wall];
+        const aim = aimPoint({ eye: e, dir, colliders });
+        assert.ok(aim.t < ROCKET.muzzleDepth, 'the crosshair is on the wall, nearer than the muzzle:' + where);
+        const r = launchRocket({ eye: e, muzzle: mouth(e, dir), aim, now: 0, colliders });
+        assert.ok(dot({ x: r.vx, y: r.vy, z: r.vz }, dir) > 0.1 * ROCKET.speed, 'it does not fly against the line of sight:' + where + ' v=' + [r.vx, r.vy, r.vz].map((x) => x.toFixed(1)));
+        assert.ok(r.z > -face - 1e-9 && r.z <= 0, 'it starts on this side of the wall:' + where + ' z=' + r.z);
+        const { hit } = fly(r, { colliders });
+        assert.equal(hit.kind, 'world', 'it blows up on the wall, not in the air behind the shooter:' + where);
+        assert.ok(hit.z > -face - 1e-9 && hit.z < 0, 'between the face and the eye:' + where + ' z=' + hit.z);
+      }
+    }
+  }
+});
+
+test('rocket launch: a bot closer than the muzzle takes the rocket (the tube does not reach through him), a wall just beyond the muzzle still does', () => {
+  const e = { x: 0, y: 1.6, z: 0 }, dir = { x: 0, y: 0, z: -1 };
+  const b = bot(0, -0.5);                                                    // an arm's length away: its chest is nearer than the muzzle
+  const aim = aimPoint({ eye: e, dir, targets: [b] });
+  assert.ok(aim.t < ROCKET.muzzleDepth, 'the crosshair is on him, nearer than the muzzle: ' + aim.t);
+  const r = launchRocket({ eye: e, muzzle: mouth(e, dir), aim, colliders: [] });
+  assert.ok(dot({ x: r.vx, y: r.vy, z: r.vz }, dir) > 0, 'not backwards');
+  const { hit } = fly(r, { colliders: [], targets: [b] });
+  assert.equal(hit.kind, 'target');
+  assert.equal(hit.target, b);
+  // a wall a little beyond the muzzle: the rocket flies the short way to the point the crosshair is on
+  const wall = makeBox(0, 3, -(1.2 + 0.2), 12, 8, 0.4);
+  const a2 = aimPoint({ eye: e, dir, colliders: [wall] });
+  const r2 = launchRocket({ eye: e, muzzle: mouth(e, dir), aim: a2, colliders: [wall] });
+  assert.ok(dot({ x: r2.vx, y: r2.vy, z: r2.vz }, dir) > 0);
+  const h2 = fly(r2, { colliders: [wall] }).hit;
+  assert.equal(h2.kind, 'world');
+  assert.ok(h2.z > -1.2 - 1e-9 && h2.z < -0.5, 'on the wall: ' + h2.z);
+});
+
 // ---------------------------------------------------------------------------- flight
 test('rocket flight: nearly straight, 40 metres in the first second, a drop of well under a metre', () => {
   const r = straight();
@@ -178,6 +232,24 @@ test('rocket flight: a vehicle is a target of its own, with the one zone it has'
   assert.equal(hit.target, v);
   assert.equal(hit.zone, 'vehicle');
   near(hit.z, -14, 1e-6);
+});
+
+test('rocket flight: a scorch is burnt only into a hard surface that faces sideways or down, never in the air', () => {
+  const wall = makeBox(0, 2, -30.3, 12, 6, 0.8);
+  const onWall = fly(straight(), { colliders: [wall] }).hit;
+  assert.equal(onWall.kind, 'world');
+  assert.equal(scorchesWall(onWall), true, 'a wall');
+  const onGround = fly(launchRocket({ eye, muzzle: { x: 0, y: 1.5, z: -0.7 }, aim: { x: 0, y: 0, z: -8 } }), { colliders: [] }).hit;
+  assert.equal(onGround.kind, 'world');
+  assert.equal(scorchesWall(onGround), false, 'the ground has a scorch of its own');
+  const b = bot(0, -20);
+  const onBot = fly(straight(), { colliders: [], targets: [b] }).hit;
+  assert.equal(onBot.kind, 'target');
+  assert.equal(scorchesWall(onBot), false, 'a bot is not a wall: the normal of a hit on him is only the way back along the flight');
+  const inAir = fly(launchRocket({ eye: { x: 0, y: 3, z: 0 }, muzzle: { x: 0, y: 3, z: 0 }, aim: { x: 0, y: 3, z: -50 } }), {}).hit;
+  assert.equal(inAir.kind, 'time');
+  assert.equal(scorchesWall(inAir), false, 'nothing hangs in the air');
+  assert.equal(scorchesWall({ kind: 'world', nx: 0, ny: 0, nz: 0 }), false, 'a surface with no normal is no surface');
 });
 
 // ----------------------------------------------------------------------------- blast
@@ -255,7 +327,7 @@ const chest = { x: 0, y: 1.14, z: 0 };            // a player stands 1.2 times a
 test('rocket self damage: the player is hurt a little further out and for a share of the damage', () => {
   // radius 4.5 * 1.3 = 5.85 m, damage 190 * 0.6 = 114: at 2 m (1 - 2 / 5.85)^2 * 114
   near(rocketSelfDamage({ center: chest, player: player(2) }), 49.376, 0.05);
-  near(rocketSelfDamage({ center: chest, player: player(0) }), ROCKET.damage * ROCKET.selfScale, 1e-9);
+  near(rocketSelfDamage({ center: chest, player: player(0), maxHealth: 1e9 }), ROCKET.damage * ROCKET.selfScale, 1e-9, 'the blast on his chest, without the limit of a full health bar');
   assert.equal(rocketSelfDamage({ center: chest, player: player(5.9) }), 0, 'beyond 5.85 m: nothing');
   assert.ok(rocketSelfDamage({ center: chest, player: player(5.0) }) > 0, 'but 5 m out the blast still reaches him, it is a bigger blast than the barrel\'s');
 });
@@ -266,6 +338,39 @@ test('rocket self damage: close up it hurts a lot but a full health bar survives
     assert.ok(dmg >= 45 && dmg < 100, d + ' m: ' + dmg);
   }
   assert.ok(rocketSelfDamage({ center: chest, player: player(0.85) }) > rocketSelfDamage({ center: chest, player: player(2) }));
+});
+
+test('rocket self damage: an own rocket never kills a full health bar, at any upgrade, however close the wall it hits', () => {
+  const full = createGame(1).player.maxHealth;
+  assert.equal(full, 100, 'the health the core gives the player');
+  assert.ok(ROCKET.selfSpare > 0 && ROCKET.selfSpare < full, 'the limit is a number of ROCKET');
+  const levels = [];
+  for (let l = 0; l <= UPGRADE.maxLevel; l++) levels.push(upgradedSpec(WEAPON_SPECS.rocket, l).damage / ROCKET.damage);
+  assert.ok(levels[UPGRADE.maxLevel] > 1.3, 'the strongest launcher blasts harder: ' + levels[UPGRADE.maxLevel]);
+  // straight on the chest and at the distances of a wall in front of the nose (0.95 m: 113.6, 1.2 m: 102.6 before the limit)
+  for (const scale of levels) {
+    for (const d of [0, 0.2, 0.5, 0.95, 1.2, 2]) {
+      const dmg = rocketSelfDamage({ center: chest, player: player(d), scale, maxHealth: full });
+      assert.ok(dmg < full, `scale ${scale} at ${d} m: ${dmg}`);
+    }
+  }
+  near(rocketSelfDamage({ center: chest, player: player(0), scale: levels[UPGRADE.maxLevel], maxHealth: full }), full - ROCKET.selfSpare, 1e-9, 'the most one blast takes');
+  // the real thing: the launcher at its best, fired at a wall in front of the face, standing and crouched
+  for (const eyeY of [1.62, 0.92]) {
+    for (const dist of [0.3, 0.6, 0.95, 1.2, 1.5]) {
+      const e = { x: 0, y: eyeY, z: 0 }, dir = { x: 0, y: 0, z: -1 }, colliders = [makeBox(0, 3, -(dist + 0.2), 12, 8, 0.4)];
+      const aim = aimPoint({ eye: e, dir, colliders });
+      const r = launchRocket({ eye: e, muzzle: mouth(e, dir), aim, colliders });
+      const { hit } = fly(r, { colliders });
+      const dmg = rocketSelfDamage({
+        center: { x: hit.cx, y: hit.cy, z: hit.cz }, player: { x: 0, y: 0, z: 0, alive: true }, colliders,
+        scale: levels[UPGRADE.maxLevel], maxHealth: full,
+      });
+      assert.ok(dmg < full, `eye ${eyeY}, wall at ${dist} m: ${dmg}`);
+    }
+  }
+  // a player who is already hurt can still be killed by it: the limit is for one blast, not a shield
+  assert.ok(rocketSelfDamage({ center: chest, player: player(0), maxHealth: full }) > 30);
 });
 
 test('rocket self damage: cover takes most of it, a dead player takes none, an upgraded launcher hurts more', () => {
@@ -298,6 +403,26 @@ test('rocket keys: slot ten is the 0 key, in the bindings, the key screen and th
   assert.equal(nine.digits, true, 'and the rest still reads as the row of digits');
 });
 
+test('rocket keys: an old save that has put another action on 0 keeps it there, the tenth slot starts empty', () => {
+  // a save of wave 15: nine slot actions, the map on the 0 key; no slot10 yet
+  const old = {};
+  for (const a of ACTIONS) if (a !== 'slot10') old[a] = [...DEFAULT_BINDINGS[a]];
+  old.map = ['Digit0'];
+  const merged = mergeBindings(old);
+  assert.deepEqual(merged.map, ['Digit0'], 'what the player chose is kept');
+  assert.deepEqual(merged.slot10, [], 'the 0 key is taken, so the tenth slot has no key until the player gives it one');
+  const owners = new Map();
+  for (const a of ACTIONS) for (const c of merged[a]) owners.set(c, [...(owners.get(c) || []), a]);
+  for (const [code, list] of owners) assert.equal(list.length, 1, `${code} does two things: ${list.join(', ')}`);
+  // free 0 key: the default; a player who emptied the slot on purpose gets nothing back
+  const free = { ...old, map: ['KeyM'] };
+  assert.deepEqual(mergeBindings(free).slot10, ['Digit0']);
+  assert.deepEqual(mergeBindings({ ...free, slot10: [] }).slot10, []);
+  assert.deepEqual(mergeBindings({ jump: ['Digit0'] }).slot10, []);
+  assert.deepEqual(mergeBindings({ jump: ['Digit0'] }).slot9, ['Digit9'], 'the others are still the defaults');
+  assert.deepEqual(Object.keys(mergeBindings({ jump: ['Digit0'] })), ACTIONS, 'in the order of ACTIONS');
+});
+
 test('rocket names: the launcher is called by its name in both languages', () => {
   const was = getLang();
   try {
@@ -305,9 +430,6 @@ test('rocket names: the launcher is called by its name in both languages', () =>
     setLang('en'); assert.equal(t('w_rocket').includes('Rocket launcher'), true, t('w_rocket'));
     assert.ok(t('statRadius') !== 'statRadius', 'the shop card names the radius');
     setLang('ru'); assert.ok(t('statRadius') !== 'statRadius' && t('statRadius') !== 'radius');
-    // the key screen names the tenth slot (its own row, with the weapon), in both languages
-    setLang('ru'); assert.ok(t('act_slot10').includes('10') && t('act_slot10').includes('Ракетомёт'), t('act_slot10'));
-    setLang('en'); assert.ok(t('act_slot10').includes('10') && t('act_slot10').includes('Rocket launcher'), t('act_slot10'));
   } finally { setLang(was); }
 });
 

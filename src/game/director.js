@@ -285,11 +285,17 @@ export class Director {
     g.hud.toast(g.t('bossFellAll'), 2.6);
   }
 
+  /**
+   * The turn of each bot that falls after the boss. The ladder is dropped when the wave is no longer being fought
+   * (the player died in the 0.6 s, or a rocket of his own killed him: bots that fell then would score for a dead
+   * player); a bot that was killed in the meantime is not told to fall again (he would be counted twice).
+   */
   _sweep(now) {
     const s = this.sweep;
+    if (this.core.phase !== 'wave') { s.length = 0; return; }
     while (s.length && s[0].at <= now) {
       const { e } = s.shift();
-      if (this.game.enemies.list.includes(e)) e.fallWithBoss();
+      if (e.alive && this.game.enemies.list.includes(e)) e.fallWithBoss();
     }
   }
 

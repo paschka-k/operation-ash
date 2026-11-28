@@ -272,18 +272,9 @@ export class TouchInput {
     this.closeStrip();
   }
 
-  /** Taps on the inventory rows and on the big map, which sit above the layer when touch play is on (styles.css). */
+  /** A tap on the big map, which sits above the layer when touch play is on (styles.css), closes it. */
   bindOverlays() {
     const g = this.game;
-    if (g.shop && g.shop.inv) {
-      g.shop.inv.addEventListener('pointerdown', (e) => {
-        const row = e.target.closest && e.target.closest('.inv-w');
-        if (!this.active || !row) return;
-        e.preventDefault(); e.stopPropagation();
-        const n = parseInt((row.querySelector('.inv-slot') || {}).textContent, 10);
-        if (n >= 0) this.chooseSlot(n === 0 ? 10 : n);
-      });
-    }
     if (g.bigMap && g.bigMap.el) {
       g.bigMap.el.addEventListener('pointerdown', (e) => {
         if (!this.active) return;

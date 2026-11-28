@@ -6,18 +6,19 @@
 //   const r = launchRocket({ eye, muzzle, aim: a, now, colliders }); // out of the tube, towards it
 //   const hit = stepRocket(r, dt, { colliders, targets, now });     // null while it flies, then where it blew up
 //   rocketBlast({ center: {x: hit.cx, y: hit.cy, z: hit.cz}, targets, colliders, direct: hit.target })
-//   rocketSelfDamage({ center, player, colliders })                 // what the shooter's own blast does to him
+//   rocketSelfDamage({ center, player, colliders, scale, maxHealth }) // what the shooter's own blast does to him (never all his health)
 //
 // The rocket is a small ball swept along its move, so a fast rocket cannot pass a thin wall, and a ray
 // against the bots in between. The numbers are in ROCKET (core/rules.js). The game layer (game/rockets.js)
 // draws the rocket, applies the damages and makes the noise.
 
-import { ROCKET } from './rules.js';
+import { ROCKET, PLAYER } from './rules.js';
 import { sweepBall } from './grenade.js';
 import { rayTargets, explode } from './combat.js';
 import { raycast } from './collision.js';
 
 const SKIN = 2e-3;             // a rocket launched against a wall is kept this far off it
+const MIN_FORWARD = 0.2;       // the flight from the tube to the aim point must go this much (a cosine) along the line of sight
 const OFF_WALL = 0.15;         // the centre of the blast is this far off the surface it blew up on
 const PLAYER_BODY = 1.2;       // the player is hurt at 1.2 times the height of a bot's chest, as every blast does (props.explode)
 
@@ -34,28 +35,41 @@ export function aimPoint({ eye, dir, colliders = [], targets = [], maxDist = ROC
 }
 
 /**
- * A rocket leaving the tube. muzzle: where the tube ends (world), aim: the point to fly at, eye: the camera
- * (the rocket starts where a wall between the eye and the muzzle stops it: against a wall the tube would
- * poke through it). now: the clock in ms.
+ * A rocket leaving the tube. muzzle: where the tube ends (world), aim: the point to fly at (aimPoint), eye: the camera
+ * (the rocket starts where a wall between the eye and the muzzle stops it: against a wall the tube would poke through
+ * it). now: the clock in ms.
+ * It flies from the mouth of the tube to the aim point, unless that point is not in front of the mouth (the crosshair
+ * is on a wall or a bot nearer than the muzzle): then it leaves the eye along the line of sight and goes off on the
+ * thing the crosshair is on, on the shooter's side of it. A rocket never flies against the line of sight.
  */
 export function launchRocket({ eye, muzzle, aim, now = 0, colliders = [] }) {
-  let dx = aim.x - muzzle.x, dy = aim.y - muzzle.y, dz = aim.z - muzzle.z;
-  const len = Math.hypot(dx, dy, dz);
-  if (len < 1e-6) { dx = 0; dy = 0; dz = -1; } else { dx /= len; dy /= len; dz /= len; }
-  const r = {
-    x: muzzle.x, y: muzzle.y, z: muzzle.z,
-    vx: dx * ROCKET.speed, vy: dy * ROCKET.speed, vz: dz * ROCKET.speed,
-    born: now, dieAt: now + ROCKET.lifeMs, owner: 'player',
-  };
+  let sx = muzzle.x, sy = muzzle.y, sz = muzzle.z;
   const ex = muzzle.x - eye.x, ey = muzzle.y - eye.y, ez = muzzle.z - eye.z, el = Math.hypot(ex, ey, ez);
   if (el > 1e-6) {
     const h = sweepBall(colliders, eye.x, eye.y, eye.z, ex / el, ey / el, ez / el, el, ROCKET.body);
     if (h) {
       const k = Math.max(0, h.t - SKIN);
-      r.x = eye.x + (ex / el) * k; r.y = eye.y + (ey / el) * k; r.z = eye.z + (ez / el) * k;
+      sx = eye.x + (ex / el) * k; sy = eye.y + (ey / el) * k; sz = eye.z + (ez / el) * k;
     }
   }
-  return r;
+  // the line of sight to the aim point (the way the tube points, when the aim point is the eye itself)
+  let lx = aim.x - eye.x, ly = aim.y - eye.y, lz = aim.z - eye.z;
+  const ll = Math.hypot(lx, ly, lz);
+  if (ll > 1e-6) { lx /= ll; ly /= ll; lz /= ll; }
+  else if (el > 1e-6) { lx = ex / el; ly = ey / el; lz = ez / el; }
+  else { lx = 0; ly = 0; lz = -1; }
+  let dx = aim.x - sx, dy = aim.y - sy, dz = aim.z - sz;
+  const len = Math.hypot(dx, dy, dz);
+  if (len > 1e-6) { dx /= len; dy /= len; dz /= len; }
+  if (len < 1e-6 || dx * lx + dy * ly + dz * lz < MIN_FORWARD) {
+    sx = eye.x; sy = eye.y; sz = eye.z;
+    dx = lx; dy = ly; dz = lz;
+  }
+  return {
+    x: sx, y: sy, z: sz,
+    vx: dx * ROCKET.speed, vy: dy * ROCKET.speed, vz: dz * ROCKET.speed,
+    born: now, dieAt: now + ROCKET.lifeMs, owner: 'player',
+  };
 }
 
 /** Move the rocket to the point of contact and describe it: where, which way the surface faces, where the blast is centred. */
@@ -91,6 +105,15 @@ export function stepRocket(r, dt, { colliders = [], targets = [], now = 0 } = {}
 }
 
 /**
+ * Does the blast burn a scorch into a wall? Only where it blew up on a hard surface (kind 'world') that has a normal
+ * and does not face up: the normal of a hit on a bot is only the way back along the flight, and a rocket that went off
+ * in the air has none, so a scorch there would hang in the air. (The scorch on the ground is the effect's own business.)
+ */
+export function scorchesWall(hit) {
+  return hit.kind === 'world' && !!(hit.nx || hit.ny || hit.nz) && hit.ny < 0.7;
+}
+
+/**
  * What a blast does to the bots and vehicles round a centre: [{target, dist, damage, shielded, direct}] for
  * everyone it reaches (core/combat explode with the numbers of the rocket). `direct`: the target the rocket
  * hit; it takes ROCKET.direct on top of what the blast does to it, even where the blast cannot reach it.
@@ -113,13 +136,15 @@ export function rocketBlast({ center, targets = [], colliders = [], direct = nul
 /**
  * What the blast does to the player standing at `player` ({x, y, z, alive}, the point under his feet): he is
  * hurt a little further out than the bots (ROCKET.selfReach) and for ROCKET.selfScale of the damage, with
- * the cover shielding him as it shields them. 0 when he is out of reach or no longer alive.
+ * the cover shielding him as it shields them. 0 when he is out of reach or no longer alive. One blast never takes
+ * more than `maxHealth` less ROCKET.selfSpare (the player's full health, from the core, by default), whatever
+ * the launcher's upgrade `scale` and however close the wall: his own rocket hurts a full health bar, it does not kill it.
  */
-export function rocketSelfDamage({ center, player, colliders = [], scale = 1 }) {
+export function rocketSelfDamage({ center, player, colliders = [], scale = 1, maxHealth = PLAYER.maxHealth }) {
   if (!player || player.alive === false) return 0;
   const body = { id: 'player', x: player.x, y: player.y, z: player.z, scale: PLAYER_BODY, alive: true };
   const [hurt] = explode({
     center, radius: ROCKET.radius * ROCKET.selfReach, damage: ROCKET.damage * ROCKET.selfScale * scale, targets: [body], colliders,
   });
-  return hurt ? hurt.damage : 0;
+  return hurt ? Math.min(hurt.damage, Math.max(0, maxHealth - ROCKET.selfSpare)) : 0;
 }

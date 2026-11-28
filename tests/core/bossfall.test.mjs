@@ -1,8 +1,9 @@
 // Wave 16: the boss of a wave falls and the rest of the wave falls with him.
 import { test, assert, near } from '../harness.mjs';
 import {
-  createGame, restart, tickGame, enemyKilled, leaveShop, bossFell, bossFallDelays,
+  createGame, restart, tickGame, enemyKilled, leaveShop, bossFell, bossFallDelays, damagePlayer,
 } from '../../src/core/waves.js';
+import { Director } from '../../src/game/director.js';
 import { killScore, BOSS_FALL, ENEMY_TYPES } from '../../src/core/rules.js';
 
 function advance(g, seconds, clock) {
@@ -138,4 +139,84 @@ test('boss fall: a kill from the boss pays the base only, no streak, no headshot
   enemyKilled(g, { base: 100, source: 'boss' }, 1000);
   enemyKilled(g, { base: 100, source: 'boss' }, 1000);
   assert.equal(g.alive, 0, 'not below zero');
+});
+
+// ------------------------------------------------- the director: the bots that fall after their boss
+// The director is the seam between the core's game and the bots in the scene; nothing in it needs three.js, so it is
+// driven here with a stub of the game and bots that do what an Enemy does when it dies: the core bot is no longer alive
+// and the director is told (Enemy.die -> game.director.onKill).
+
+/** A director over a stub game, its core the one of `bossWave`; `bots` stand in play, the boss first. */
+function ladder(wave = 5) {
+  const { g, clock, spawns } = bossWave(wave);
+  const calls = { cleared: 0, victory: 0, shop: 0 };
+  const game = {
+    time: clock.now / 1000, state: 'playing', t: (k) => k,
+    hud: { killfeed() {}, bossDown() {}, bossBar() {}, toast() {}, banner() {}, setBreak() {} },
+    audio: { waveClear() { calls.cleared++; } },
+    props: { restoreSpawners() {} },
+    enemies: { list: [], riders: { clearWrecks() {} } },
+    openShop() { calls.shop++; },
+    onVictory() { calls.victory++; },
+  };
+  const d = new Director(game, 1);
+  d.core = g;
+  game.director = d;
+  const bots = [];
+  for (let i = 0; i < g.alive; i++) {
+    const boss = i === 0, core = { alive: true, x: i * 2, z: 0 };
+    const bot = {
+      T: { key: boss ? 'bossBiker' : 'grunt', score: boss ? ENEMY_TYPES.bossBiker.score : ENEMY_TYPES.grunt.score, boss },
+      core, falls: 0,
+      get pos() { return core; },
+      get alive() { return core.alive; },
+      die(zone, source) { core.alive = false; d.onKill(this, zone, source); },
+      // no guard of its own here: whoever calls this on a bot that is already dead would count him twice
+      fallWithBoss() { this.falls++; this.die('body', 'boss'); return true; },
+    };
+    bots.push(bot);
+    game.enemies.list.push(bot);
+  }
+  const run = (seconds) => {
+    for (let i = 0, n = Math.round(seconds / 0.05); i < n; i++) { clock.now += 50; game.time = clock.now / 1000; d.update(0.05); }
+  };
+  return { g, d, game, bots, calls, run };
+}
+
+test('boss ladder: a bot killed by the player while he waits to fall is counted once, not again when his turn comes', () => {
+  const { g, d, bots, calls, run } = ladder(5);
+  const n = bots.length, killsBefore = g.player.kills;
+  assert.ok(n >= 4, 'the boss and a few bots in play: ' + n);
+  assert.equal(g.alive, n);
+  bots[0].die('body', 'player');                       // the boss goes down: the rest fall in a ladder of 0.6 s
+  assert.equal(d.sweep.length, n - 1, 'every other bot waits to fall');
+  const victim = d.sweep[d.sweep.length - 1].e;        // the one who falls last
+  victim.die('body', 'player');                        // the player shoots him first
+  assert.equal(g.player.kills - killsBefore, 2, 'the boss and him');
+  assert.equal(g.alive, n - 2, 'two are down, nothing masked: the count is exact');
+  run(1.5);
+  assert.equal(victim.falls, 0, 'he is not told to fall once he is dead');
+  assert.deepEqual(bots.filter((b) => b !== victim && b !== bots[0]).map((b) => b.falls), new Array(n - 2).fill(1), 'everybody else fell once');
+  assert.equal(g.player.kills - killsBefore, n, 'every bot counts once');
+  assert.equal(g.alive, 0);
+  assert.equal(calls.cleared, 1, 'the wave ended in the usual way');
+  assert.equal(g.phase, 'shop');
+});
+
+test('boss ladder: the player dies while the bots are still falling: nothing more is scored, nothing falls', () => {
+  const { g, d, bots, calls, run } = ladder(5);
+  const n = bots.length;
+  bots[0].die('body', 'player');
+  assert.equal(d.sweep.length, n - 1);
+  damagePlayer(g, 1000, d.now);                        // the bots that were left shoot him, or his own rocket does
+  assert.equal(g.phase, 'dead');
+  const score = g.score, money = g.money, kills = g.player.kills, alive = g.alive;
+  run(1.5);
+  assert.deepEqual(bots.slice(1).map((b) => b.falls), new Array(n - 1).fill(0), 'nobody falls after the player is dead');
+  assert.equal(d.sweep.length, 0, 'the ladder is dropped');
+  assert.equal(g.score, score, 'no points after death');
+  assert.equal(g.money, money, 'no money after death');
+  assert.equal(g.player.kills, kills);
+  assert.equal(g.alive, alive);
+  assert.equal(calls.cleared, 0);
 });

@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { InstancePool } from '../world/pool.js';
-import { aimPoint, launchRocket, stepRocket, rocketBlast, rocketSelfDamage } from '../core/rocket.js';
+import { aimPoint, launchRocket, stepRocket, rocketBlast, rocketSelfDamage, scorchesWall } from '../core/rocket.js';
 import { recordShots } from '../core/waves.js';
 import { ROCKET } from '../core/rules.js';
 import { clamp } from '../core/collision.js';
@@ -114,7 +114,7 @@ export class Rockets {
    */
   blast(n, hit) {
     const g = this.game, pl = g.player, center = { x: hit.cx, y: hit.cy, z: hit.cz }, colliders = g.world.colliders;
-    g.fx.rocketBlast(center.x, center.y, center.z, hit.nx, hit.ny, hit.nz);
+    g.fx.rocketBlast(center.x, center.y, center.z, hit.nx, hit.ny, hit.nz, undefined, scorchesWall(hit));
     g.audio.rocketExplosion(center.x, center.y, center.z);
     const pd = Math.hypot(pl.pos.x - center.x, pl.pos.y + 1 - center.y, pl.pos.z - center.z), S = ROCKET.shake;
     pl.shake(clamp(S.near - pd / S.fade, S.min, S.near));
@@ -136,7 +136,7 @@ export class Rockets {
       g.hud.hitmarker(kill, false);
       g.audio.hitmarker(kill, false);
     }
-    const mine = rocketSelfDamage({ center, player: { x: pl.pos.x, y: pl.pos.y, z: pl.pos.z, alive: pl.alive }, colliders, scale: n.scale });
+    const mine = rocketSelfDamage({ center, player: { x: pl.pos.x, y: pl.pos.y, z: pl.pos.z, alive: pl.alive }, colliders, scale: n.scale, maxHealth: g.director.core.player.maxHealth });
     if (mine > 1) pl.damage(mine, center.x, center.z, 'rocket');
   }
 

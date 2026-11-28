@@ -36,7 +36,8 @@ export function slotDigit(i) { return 'Digit' + ((i + 1) % 10); }
 
 /**
  * The first key of each of the `count` weapon slot actions (slot1, slot2, ...), those that have one, and whether
- * they are the plain row of digit keys 1 2 3 ... 9 0 (the controls screen then reads 1-0 instead of a list).
+ * they are the plain row of digit keys 1 2 3 ... 9 0 (the controls screen then reads 1-0 instead of a list; no keys
+ * at all are no row).
  */
 export function slotRange(bindings, count) {
   const codes = [];
@@ -44,5 +45,5 @@ export function slotRange(bindings, count) {
     const c = (bindings['slot' + (i + 1)] || [])[0];
     if (c) codes.push(c);
   }
-  return { codes, digits: codes.every((c, i) => c === slotDigit(i)) };
+  return { codes, digits: codes.length > 0 && codes.every((c, i) => c === slotDigit(i)) };
 }

@@ -5,9 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, assert } from '../harness.mjs';
-import { t, setLang, getLang } from '../../src/config.js';
+import { t, setLang, getLang, STRINGS } from '../../src/config.js';
 import { WEAPON_SPECS, WEAPON_ORDER } from '../../src/core/rules.js';
-import { Shop, slotKey } from '../../src/ui/shop.js';
 import { actionName } from '../../src/ui/keys.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -43,23 +42,35 @@ test('screens: every string the screens name is in both tables, and English read
   } finally { setLang(keep); }
 });
 
-test('shop card: the slot shows the key that selects the weapon, the tenth weapon is the 0 key', () => {
-  assert.equal(slotKey(WEAPON_ORDER[0]), '1');
-  assert.equal(slotKey(WEAPON_ORDER[8]), '9');
-  assert.equal(slotKey('rocket'), '0');
+/** The {fields} of a string, sorted: 'Куплено {n} за {p}' -> 'n,p'. */
+const fieldsOf = (str) => [...String(str).matchAll(/\{([A-Za-z0-9_]+)\}/g)].map((m) => m[1]).sort().join(',');
+
+test('strings: the Russian and the English table are the same keys with the same {fields}, English is English', () => {
+  const ru = Object.keys(STRINGS.ru), en = Object.keys(STRINGS.en);
+  assert.ok(ru.length > 250, 'the whole table: ' + ru.length);
+  assert.deepEqual(ru.filter((k) => !(k in STRINGS.en)), [], 'keys only the Russian table has');
+  assert.deepEqual(en.filter((k) => !(k in STRINGS.ru)), [], 'keys only the English table has');
+  for (const k of ru) {
+    assert.ok(typeof STRINGS.ru[k] === 'string' && STRINGS.ru[k].length > 0, `ru "${k}" is a text`);
+    assert.ok(typeof STRINGS.en[k] === 'string' && STRINGS.en[k].length > 0, `en "${k}" is a text`);
+    assert.equal(fieldsOf(STRINGS.en[k]), fieldsOf(STRINGS.ru[k]), `"${k}": the {fields} of the two languages differ`);
+    assert.ok(!/[А-Яа-яЁё]/.test(STRINGS.en[k]), `en "${k}" has Russian in it: ${STRINGS.en[k]}`);
+  }
 });
 
-test('shop card: the launcher shows the radius of its blast, the other weapons have none', () => {
-  const keep = getLang();
-  try {
-    // statLine does not use the shop it hangs on
-    const line = (id) => Shop.prototype.statLine.call(null, WEAPON_SPECS[id], null);
-    setLang('ru');
-    assert.match(line('rocket'), /радиус 4,5 м/, line('rocket'));
-    assert.doesNotMatch(line('rifle'), /радиус/, line('rifle'));
-    setLang('en');
-    assert.match(line('rocket'), /radius 4\.5 m/, line('rocket'));
-  } finally { setLang(keep); }
+test('strings: what this wave took off the screens is gone from both tables (the carried list, the tenth slot row, the weapon button label)', () => {
+  for (const k of ['shopCarry', 'act_slot10', 'tb_weapons']) {
+    assert.ok(!(k in STRINGS.ru) && !(k in STRINGS.en), `"${k}" is not used by any screen`);
+  }
+});
+
+test('shop card: only the launcher has a blast radius to show, and both languages name it with a metres unit', () => {
+  const withRadius = WEAPON_ORDER.filter((id) => Number.isFinite(WEAPON_SPECS[id].radius));
+  assert.deepEqual(withRadius, ['rocket']);
+  for (const lang of ['ru', 'en']) {
+    assert.ok(STRINGS[lang].statRadius, lang + ': the stat is named');
+    assert.ok(STRINGS[lang].metres.includes('{n}'), lang + ': the metres unit takes the number');
+  }
 });
 
 test('key screen: a slot of any number is named from its weapon, with no string of its own', () => {

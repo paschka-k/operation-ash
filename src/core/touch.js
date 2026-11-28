@@ -2,7 +2,8 @@
 //
 // Plain data in, plain data out: no DOM, no window, no three.js. The browser side (player/touch.js) feeds
 // finger positions in and reads actions out, exactly as the gamepad layer does; it never decides anything.
-//   - touchModeFor / qualityFor / scansFor: is it a touch device, and the light defaults it starts with.
+//   - touchModeFor / qualityFor / qualityToKeep / scansFor: is it a touch device, the light defaults it starts with, and
+//     what the settings file keeps of them.
 //   - stickRead / stepSprint: the floating stick on the left, and the sprint from pushing it to the rim.
 //   - lookStep: finger movement turned into a turn of the view.
 //   - touchLayout / hitTest / slotStripLayout: where the buttons and the HUD parts are in a window, what a
@@ -44,6 +45,16 @@ export function touchModeFor({ coarse = false, anyFine = false, maxTouchPoints =
 /** The quality the game starts on: a touch device begins light until the player picked a quality himself. */
 export function qualityFor({ touch, chosen, saved }) {
   return touch && !chosen ? TOUCH.quality : saved;
+}
+
+/**
+ * The quality to write into the settings file. While the light quality in memory is only what a touch device started
+ * on (`light`) and the player has not chosen one (`chosen`), the file keeps the quality it had (`saved`): also after
+ * the touch mode was switched off at run time, when the light quality is still the one in memory. Otherwise what is
+ * in memory (`quality`) is kept, an automatic drop of the quality on a desktop included.
+ */
+export function qualityToKeep({ light, chosen, quality, saved }) {
+  return light && !chosen ? saved : quality;
 }
 
 /**
@@ -199,11 +210,16 @@ export function takeLook(f, sens) {
  *   buttons     {fire, aim, jump, crouch, reload, grenade, prev, next, pause}: {shape: 'circle', x, y, r};
  *               {map, weapons}: {shape: 'rect', x, y, w, h}, the radar and the ammunition block, which are buttons too;
  *   hud         the parts of the HUD, {x, y, w, h} each: radar, health, ammo, score, wave, feed;
+ *   feed        {lines, lineH, gap}: how many one-line rows of the kill feed fit in hud.feed;
+ *   compact     false when the health stands at the bottom left; true in a window too narrow for a row of health,
+ *               weapon block and buttons: the health then stands under the radar, and the radar is a little smaller;
  *   stick       {radius, home}: the reach of the knob, and where the idle mark of the stick is drawn;
  *   zones       {move}: where a stick may start;
  *   banner      {left, right}: the free margins to the left and to the right of the wave banner and the boss bar (equal);
  *   cluster     {left}: the left edge of the buttons on the right.
- * Every button is at least TOUCH.minTarget wide, inside the safe area, and apart from the others and from the HUD parts.
+ * Every button is at least TOUCH.minTarget wide, inside the safe area, and apart from the others and from the HUD parts;
+ * the HUD parts are apart from each other, in every window of a phone (540 x 280 and up). What does not fit shrinks:
+ * the kill feed (to fewer rows), the score, the wave box, the ammunition block, the radar.
  */
 export function touchLayout(width, height, safe = {}) {
   const sl = safe.left || 0, sr = safe.right || 0, st = safe.top || 0, sb = safe.bottom || 0;
@@ -212,6 +228,7 @@ export function touchLayout(width, height, safe = {}) {
   const px = (v) => Math.round(v * k);
   const m = px(TOUCH.margin), gap = px(TOUCH.gap);
   const left = sl + m, right = width - sr - m, top = st + m, bottom = height - sb - m;
+  const mid = width / 2;
 
   const circle = (name, x, y) => ({ shape: 'circle', x, y, r: dia(name) / 2 });
   const fire = circle('fire', right - dia('fire') / 2, bottom - dia('fire') / 2);
@@ -225,37 +242,59 @@ export function touchLayout(width, height, safe = {}) {
   const pause = circle('pause', right - dia('pause') / 2, top + dia('pause') / 2);
   const clusterLeft = reload.x - reloadR;
 
-  // the HUD parts the buttons keep away from
-  const rs = clamp(Math.round(TOUCH.radar.share * height), TOUCH.radar.min, TOUCH.radar.max);
-  const radar = { x: left, y: top, w: rs, h: rs };
-  const hw = px(176), hh = px(70);
-  const health = { x: left, y: bottom - hh, w: hw, h: hh };
-  const aw = px(150), ah = px(96);
-  const nextD = dia('next');
-  const cx = Math.min(width / 2, clusterLeft - gap - nextD - gap - aw / 2);
+  // ---- the bottom: the health, the weapon block (arrows round the ammunition) and the buttons
+  const hw = px(176), hh = px(70), ah = px(96), aw0 = px(150);
+  const prevD = dia('prev'), nextD = dia('next');
+  const ammoRight = clusterLeft - gap - nextD - gap;         // the right edge of the ammunition block, when its arrow is against the buttons
+  let aw = aw0;
+  let cx = Math.min(mid, ammoRight - aw / 2);
+  // a row of health, weapon block and buttons needs the width; without it the health goes up, under the radar
+  const compact = cx - aw / 2 - gap - prevD < left + hw + gap;
+  if (compact) {
+    aw = clamp(ammoRight - gap - prevD - left, TOUCH.ammo.min, aw0);
+    cx = Math.min(mid, ammoRight - aw / 2);
+  }
   const ammo = { x: cx - aw / 2, y: bottom - ah, w: aw, h: ah };
-  const prev = circle('prev', ammo.x - gap - dia('prev') / 2, bottom - dia('prev') / 2 - px(14));
+  const prev = circle('prev', ammo.x - gap - prevD / 2, bottom - prevD / 2 - px(14));
   const next = circle('next', ammo.x + aw + gap + nextD / 2, bottom - nextD / 2 - px(14));
-  const sw = px(100);
-  const score = { x: pause.x - pause.r - gap - sw, y: top, w: sw, h: px(76) };
-  const ww = px(210);
-  const wave = { x: width / 2 - ww / 2, y: top, w: ww, h: px(58) };
-  const fw = px(190);
-  const feed = { x: right - fw, y: score.y + score.h + px(4), w: fw, h: px(100) };
+
+  // ---- the top: the radar, the wave box, the score and the pause
+  const bannerHalf = TOUCH.banner.min / 2;                   // the room round the middle that the wave banner is given at least
+  let rs = clamp(Math.round(TOUCH.radar.share * height), TOUCH.radar.min, TOUCH.radar.max);
+  rs = Math.max(TOUCH.radar.min, Math.min(rs, Math.floor(mid - bannerHalf - gap - left)));
+  const tight = Math.max(2, px(4));
+  if (compact) rs = Math.max(TOUCH.radar.compactMin, Math.min(rs, ammo.y - tight - hh - tight - top));
+  const radar = { x: left, y: top, w: rs, h: rs };
+  const health = compact ? { x: left, y: radar.y + rs + tight, w: hw, h: hh } : { x: left, y: bottom - hh, w: hw, h: hh };
+  const scoreRight = pause.x - pause.r - gap;
+  const sw = clamp(scoreRight - (mid + bannerHalf + gap), TOUCH.score.min, px(100));
+  const score = { x: scoreRight - sw, y: top, w: sw, h: px(76) };
+  const ww = Math.min(px(210), 2 * Math.max(60, Math.min(mid - (radar.x + radar.w + gap), score.x - gap - mid)));
+  const wave = { x: mid - ww / 2, y: top, w: ww, h: px(58) };
+
+  // ---- the kill feed: under the score, as many one-line rows as fit above the highest button under it
+  const F = TOUCH.feed, lineH = Math.ceil(F.line * k);
+  const fx = Math.max(right - px(190), mid + bannerHalf + gap), fy = score.y + score.h + px(4);
+  let limit = bottom;
+  for (const b of [fire, jump, aim, crouch, reload, grenade]) {
+    if (b.x + b.r > fx && b.x - b.r < right) limit = Math.min(limit, b.y - b.r - gap);
+  }
+  const lines = clamp(Math.floor((limit - fy + F.gap) / (lineH + F.gap)), 1, F.lines);
+  const feed = { x: fx, y: fy, w: right - fx, h: lines * lineH + (lines - 1) * F.gap };
 
   const radius = px(TOUCH.stickRadius);
   // the banner and the boss bar are centred like the wave box; they stop short of the radar, the score and the feed
-  const mid = width / 2;
   const half = Math.max(60, Math.min(mid - (radar.x + radar.w + gap), Math.min(score.x, feed.x) - gap - mid));
   return {
-    width, height, k, safe: { left: sl, right: sr, top: st, bottom: sb },
+    width, height, k, safe: { left: sl, right: sr, top: st, bottom: sb }, compact,
     buttons: {
       fire, aim, jump, crouch, reload, grenade, prev, next, pause,
       map: { shape: 'rect', ...radar },
       weapons: { shape: 'rect', ...ammo },
     },
     hud: { radar, health, ammo, score, wave, feed },
-    stick: { radius, home: { x: left + radius + gap, y: health.y - gap - radius } },
+    feed: { lines, lineH, gap: F.gap },
+    stick: { radius, home: { x: left + radius + gap, y: compact ? bottom - radius : health.y - gap - radius } },
     zones: { move: { x: 0, y: height * TOUCH.moveZone.top, w: width * TOUCH.moveZone.w, h: height * (1 - TOUCH.moveZone.top) } },
     banner: { left: mid - half, right: mid - half },
     cluster: { left: clusterLeft },

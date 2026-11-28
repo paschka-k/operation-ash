@@ -1,7 +1,7 @@
 // Key rebinding (R44): assigning a code keeps the other slot, never reorders, and moves a code
 // away from the action that had it.
 import { test, assert } from '../harness.mjs';
-import { assignBinding, SLOTS_PER_ACTION } from '../../src/core/bindings.js';
+import { assignBinding, SLOTS_PER_ACTION, slotRange } from '../../src/core/bindings.js';
 
 const base = () => ({
   forward: ['KeyW', 'ArrowUp'], sprint: ['ShiftLeft', 'ShiftRight'], jump: ['Space'],
@@ -48,4 +48,10 @@ test('the input is not changed', () => {
   const b = base();
   assignBinding(b, 'jump', 0, 'KeyC');
   assert.deepEqual(b, base());
+});
+
+test('the hint of the weapon keys: no keys at all is not the row of digits', () => {
+  assert.deepEqual(slotRange({}, 10), { codes: [], digits: false }, 'no slot action has a key');
+  assert.deepEqual(slotRange({ slot1: [], slot2: [] }, 2), { codes: [], digits: false }, 'every slot is empty');
+  assert.equal(slotRange({ slot1: ['Digit1'] }, 1).digits, true, 'one digit key is the start of the row');
 });

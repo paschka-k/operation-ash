@@ -28,7 +28,7 @@ import { switchMap, ensureMap, snapMap, mapLamps } from './game/maps.js';
 import { routesFor } from './core/routes.js';
 import { createWhatsNew } from './ui/whatsnew.js';
 import { createTouch } from './player/touch.js';
-import { touchModeFor, touchQuery, qualityFor, scansFor } from './core/touch.js';
+import { touchModeFor, touchQuery, qualityFor, qualityToKeep, scansFor } from './core/touch.js';
 import { TOUCH } from './core/rules.js';
 
 const STEP = 1 / PHYSICS_HZ;
@@ -42,6 +42,7 @@ class Game {
     this.touchOn = this.detectTouch();
     document.body.classList.toggle('touch', this.touchOn);
     this.savedQuality = this.settings.quality;
+    this.lightQuality = this.touchOn && !this.settings.qualityChosen;   // the quality in memory is only a default, not the player's
     this.settings.quality = qualityFor({ touch: this.touchOn, chosen: !!this.settings.qualityChosen, saved: this.settings.quality });
     this.t = t;
     this.state = 'loading';   // loading | menu | playing | paused | dead | victory | shop
@@ -146,9 +147,10 @@ class Game {
 
   // ------------------------------------------------------------ settings
   saveSettings() {
-    // a touch device's light default is no choice of the player: what a mouse and keyboard had stays in the file
-    const light = this.touchOn && !this.settings.qualityChosen;
-    saveSettings(light ? { ...this.settings, quality: this.savedQuality } : this.settings);
+    // a touch device's light default is no choice of the player: what a mouse and keyboard had stays in the file (also
+    // after the touch mode was switched off, while the light quality is still the one in memory), until a quality is chosen
+    const quality = qualityToKeep({ light: this.lightQuality, chosen: !!this.settings.qualityChosen, quality: this.settings.quality, saved: this.savedQuality });
+    saveSettings({ ...this.settings, quality });
   }
 
   // ---- wave 16: touch play

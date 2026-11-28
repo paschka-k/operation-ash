@@ -107,6 +107,9 @@ export class Shop {
     this.message('');
     this.render();
     this.hud.showScreen('shop');
+    // the schemes of the maps are drawn at the size of their cards, which a screen that is not shown does not have:
+    // now that it is shown (render drew none while it was hidden)
+    fillThumbs(this.q('shop-maps'));
   }
 
   close() { this.message(''); }
@@ -291,7 +294,7 @@ export class Shop {
         </button>`).join('')
       + '</div>';
     this.showTheme(null);
-    fillThumbs(box);
+    if (this.hud.screen === 'shop') fillThumbs(box);   // a hidden screen has no card sizes: open() draws them once it is shown
   }
 
   /** The theme line of a map in the header of the map section: the card `target` is in, or the chosen card's. */

@@ -715,9 +715,10 @@ export class FX {
   /**
    * The blast of a rocket at (x, y, z) on a surface facing (nx, ny, nz): a barrel's explosion made bigger, with a
    * second hot core, a column of dark smoke, a ring of dust along the ground when it is near, debris and sparks
-   * thrown out of the surface, and a scorch on a wall.
+   * thrown out of the surface, and a scorch on a wall (`wall`: the rocket went off on one, see core/rocket scorchesWall;
+   * a blast on a bot or in the air leaves none, it would hang in the air and use up one of the few places for scorches).
    */
-  rocketBlast(x, y, z, nx = 0, ny = 1, nz = 0, scale = 2.3) {
+  rocketBlast(x, y, z, nx = 0, ny = 1, nz = 0, scale = 2.3, wall = false) {
     this.explosion(x, Math.max(0, y - 0.4), z, scale, false);
     if (y < 1.5) this.decal(this.marks, x, 0.01, z, 0, 1, 0, 8, 1);   // the scorch on the ground, a size of its own
     const s = this.smoke, g = this.glow, f = this.flames;
@@ -741,7 +742,7 @@ export class FX {
         rr(0.7, 1.5), 0.08, 0.06, 0.16, 0.13, 0.11, 0.95, 16, 0.2, 0.3);
       if (i % 2) g.emit(x, y, z, (nx + rr(-0.9, 0.9)) * sp, (ny + rr(-0.3, 1.0)) * sp, (nz + rr(-0.9, 0.9)) * sp, rr(0.3, 0.8), 0.07, 0.015, 1, rr(0.5, 0.85), 0.2, 1, 12, 0.3, 0.4);
     }
-    if (ny < 0.7) this.decal(this.marks, x - nx * 0.15, y - ny * 0.15, z - nz * 0.15, nx, ny, nz, 3.4, 1);   // the centre is 15 cm off the wall
+    if (wall) this.decal(this.marks, x - nx * 0.15, y - ny * 0.15, z - nz * 0.15, nx, ny, nz, 3.4, 1);   // the centre is 15 cm off the wall
   }
 
   /** Continuous fire. duration < 0 means forever. */

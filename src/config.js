@@ -32,12 +32,21 @@ export const DEFAULT_BINDINGS = {
   inventory: ['KeyI'], map: ['KeyM'],
 };
 
-/** Bindings with every action present: saved ones win, missing ones come from the defaults. */
+/**
+ * Bindings with every action present: saved ones win, missing ones come from the defaults. A default key that a saved
+ * action already uses is not given to the missing one (an old save that put another action on the 0 key leaves the
+ * tenth slot without a key rather than making one key do two things).
+ */
 export function mergeBindings(saved) {
+  const taken = new Set();
+  for (const a of ACTIONS) {
+    const s = saved && saved[a];
+    if (Array.isArray(s)) for (const c of s) if (typeof c === 'string') taken.add(c);
+  }
   const out = {};
   for (const a of ACTIONS) {
     const s = saved && saved[a];
-    out[a] = Array.isArray(s) ? s.filter((c) => typeof c === 'string') : [...DEFAULT_BINDINGS[a]];
+    out[a] = Array.isArray(s) ? s.filter((c) => typeof c === 'string') : DEFAULT_BINDINGS[a].filter((c) => !taken.has(c));
   }
   return out;
 }
@@ -201,7 +210,6 @@ const STR = {
     earnTotal: 'Итого',
     shopWeapons: 'Оружие',
     shopGear: 'Снаряжение',
-    shopCarry: 'С собой',
     buyFor: 'Купить · {p}',
     upgradeFor: 'Улучшить · {p}',
     maxed: 'Максимум',
@@ -239,7 +247,6 @@ const STR = {
     w_flamer: 'Огнемёт FL-2',
     w_rocket: 'Ракетомёт RL-9',
     statRadius: 'радиус',
-    act_slot10: 'Слот 10 · Ракетомёт RL-9',
     grenade: 'Граната',
     statFuel: 'топливо',
     killFire: 'Пламя',
@@ -357,7 +364,7 @@ const STR = {
     tc_weapons: 'Стрелки у боезапаса — другое оружие; коснись боезапаса — слоты 1–0.',
     tc_map: 'Радар — большая карта (коснись). Значок вверху справа — пауза.',
     tb_fire: 'Огонь', tb_aim: 'Прицел', tb_jump: 'Прыжок', tb_crouch: 'Присед', tb_reload: 'Перезарядка', tb_grenade: 'Граната',
-    tb_prev: 'Прошлое оружие', tb_next: 'Следующее оружие', tb_pause: 'Пауза', tb_weapons: 'Выбор оружия',
+    tb_prev: 'Прошлое оружие', tb_next: 'Следующее оружие', tb_pause: 'Пауза',
   },
   en: {
     title: 'OPERATION ASH',
@@ -473,7 +480,6 @@ const STR = {
     earnTotal: 'Total',
     shopWeapons: 'Weapons',
     shopGear: 'Equipment',
-    shopCarry: 'Carried',
     buyFor: 'Buy · {p}',
     upgradeFor: 'Upgrade · {p}',
     maxed: 'Maxed out',
@@ -511,7 +517,6 @@ const STR = {
     w_flamer: 'FL-2 Flamethrower',
     w_rocket: 'RL-9 Rocket launcher',
     statRadius: 'radius',
-    act_slot10: 'Slot 10 · RL-9 Rocket launcher',
     grenade: 'Grenade',
     statFuel: 'fuel',
     killFire: 'Flames',
@@ -629,9 +634,11 @@ const STR = {
     tc_weapons: 'The arrows by the ammunition change the weapon; tap the ammunition for slots 1-0.',
     tc_map: 'Tap the radar for the big map. The icon at the top right pauses.',
     tb_fire: 'Fire', tb_aim: 'Aim', tb_jump: 'Jump', tb_crouch: 'Crouch', tb_reload: 'Reload', tb_grenade: 'Grenade',
-    tb_prev: 'Previous weapon', tb_next: 'Next weapon', tb_pause: 'Pause', tb_weapons: 'Choose weapon',
+    tb_prev: 'Previous weapon', tb_next: 'Next weapon', tb_pause: 'Pause',
   },
 };
+/** The two string tables ({ru, en}), for the test that walks them whole (tests/core/screens.test.mjs). */
+export const STRINGS = STR;
 
 let lang = 'ru';
 export function setLang(l) { lang = STR[l] ? l : 'ru'; }

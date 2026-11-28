@@ -96,12 +96,14 @@ export const START_WEAPONS = ['pistol', 'rifle'];
  * `radius` metres, a quarter of that behind cover (EXPLOSION.shielded); the bot or vehicle the rocket hit takes
  * `direct` on top, covered or not. The player is hurt as by a grenade: a little further out (`selfReach` times the
  * radius) and for `selfScale` of the damage, so a rocket into a wall two metres away leaves him standing, but
- * hurt. `noise` is how far (m) bots hear the blast, `shake` the camera shake next to it (fading by `fade` metres).
+ * hurt. One blast of his own never takes more than all but `selfSpare` of his full health, at any upgrade of the
+ * launcher and however close the wall: a full health bar survives its own rocket. `noise` is how far (m) bots hear
+ * the blast, `shake` the camera shake next to it (fading by `fade` metres).
  */
 export const ROCKET = {
   speed: 40, lifeMs: 3000, gravity: 0.3, body: 0.06, aimDist: 150,
   muzzleDepth: 0.9,
-  radius: 4.5, damage: 190, direct: 150, selfReach: 1.3, selfScale: 0.6,
+  radius: 4.5, damage: 190, direct: 150, selfReach: 1.3, selfScale: 0.6, selfSpare: 10,
   noise: 70, shake: { near: 2, fade: 7, min: 0.12 },
 };
 
@@ -747,7 +749,11 @@ export const TOUCH = {
   // buttons: diameter at scale 1 (the radar and the ammunition block are rectangles, see touchLayout)
   button: { fire: 88, aim: 62, jump: 60, crouch: 54, reload: 50, grenade: 50, prev: 46, next: 46, pause: 44 },
   gap: 8, margin: 12,                     // between buttons, from the edge of the safe area
-  radar: { share: 0.3, min: 96, max: 150 },   // the radar's side on touch: this share of the window height
+  radar: { share: 0.3, min: 96, max: 150, compactMin: 80 },   // the radar's side on touch: this share of the window height (compactMin: when the health stands under it)
+  banner: { min: 160 },                   // the free width the wave banner and the boss bar are given at least, in the middle
+  score: { min: 72 },                     // the score box is no narrower than this
+  ammo: { min: 104 },                     // nor the ammunition block
+  feed: { line: 19, gap: 2, lines: 5 },   // the kill feed on touch: a one-line row (at scale 1), the gap between rows, rows at most
   chip: 46, chipCols: 5,                  // the weapon slot chips: side, and how many to a row
   stripSecs: 5,                           // the slot strip closes by itself after this long without a tap
   quality: 'low',                         // the quality a touch device starts on, until the player picks one
