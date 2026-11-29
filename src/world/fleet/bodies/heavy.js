@@ -39,12 +39,21 @@ export const HEAVY = {
     const end = -xF + 0.1;
     for (const z of [-0.45, 0.45]) c.m.box(P(C.frame), back - end, 0.28, 0.1, (back + end) / 2, 0.92, z);
     c.m.box(P(C.frame), 0.1, 0.18, 0.9, end + 0.05, 0.9, 0);
-    c.m.box(P(C.under), back - xm - 0.9, 0.55, hw * 1.6, (back + xm + 0.9) / 2, 0.75, 0);
-    for (const s of [1, -1]) c.m.box(P(c.paint), back - xm - 1.0, 0.85, 0.04, (back + xm + 1.0) / 2 - 0.02, 0.83, s * (hw - 0.04));
+    c.m.box(P(C.under), back - xm - 0.9, 0.55, hw * 1.6, (back + xm + 0.9) / 2, 0.75, 0, 0, 0, 0, { skip: ['ny'] });
+    // the mud shields on both sides of the frame: cut in pieces, shaded dark at the foot and at the ends (the occlusion of the corners), so
+    // that a flat white panel under the sun does not blow out to nothing
+    const shield = back - xm - 1.0, xs0 = (back + xm + 1.0) / 2 - 0.02 - shield / 2, xs1 = xs0 + shield, ramp = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+    c.m.shade = (x, y) => (0.66 + 0.34 * ramp(Math.min(x - xs0, xs1 - x) / 0.5)) * (0.7 + 0.3 * ramp((y - 0.4) / 0.5));
+    for (const s of [1, -1]) c.m.box(P(c.paint), shield, 0.85, 0.04, (back + xm + 1.0) / 2 - 0.02, 0.83, s * (hw - 0.04), 0, 0, 0, { seg: [6, 3, 1] });
+    c.m.shade = null;
     c.m.cyl(P(C.frame), 0.45, 0.08, xm, 1.2, 0, 'y', 16);
     c.m.box(P(C.frame), 0.5, 0.12, 0.35, xm + 0.55, 1.18, 0, 0, 0, 0.3);
     for (const z of [hw - 0.3, -hw + 0.3]) c.m.box(P(C.matte), 0.02, 0.5, 0.5, end - 0.05, 0.55, z);
-    for (const z of [hw - 0.3, -hw + 0.3]) c.m.box(P(C.tail), 0.03, 0.06, 0.25, end - 0.08, 0.9, z);
+    // the tail lamps: a lens in a housing, not a flat brick of the glowing paint
+    for (const z of [hw - 0.3, -hw + 0.3]) {
+      c.m.box(P(C.lamp), 0.05, 0.1, 0.29, end - 0.065, 0.9, z, 0, 0, 0, { skip: ['px'] });
+      c.m.box(P(C.tail), 0.012, 0.07, 0.25, end - 0.065 - 0.029, 0.9, z, 0, 0, 0, { skip: ['px'] });
+    }
     c.m.plate(P(C.matte), [[xm - 1.25, R * 2 + 0.08], [xm + 1.25, R * 2 + 0.08], [xm + 1.25, R * 2 + 0.03], [xm - 1.25, R * 2 + 0.03]], -hw + 0.02, hw - 0.02);
     c.proxyBoxes.push([back - end, 0.6, hw * 1.6, (back + end) / 2, 0.8, 0]);
     // the driven pair on dual wheels (no arches: they stand behind the cab)

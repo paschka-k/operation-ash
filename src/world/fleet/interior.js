@@ -3,7 +3,10 @@
 // layer of triangles, each facing into the cabin: seen from outside through the glass, never a second skin behind a
 // first. A wreck gets none (its windows are holes and its shell is lined with soot), and the open roadster08 and
 // cyberroadster build their own cockpit in their body builders (CABIN is null for them). Wave 17, task 03.
+// Wave 18: seats with a rounded edge and a seam, a dashboard with a hood over its instruments, vents, a rear-view mirror and three
+// pedals, in at most 500 triangles more than before to any model (car.cabinTris reports what the cabin built).
 
+import * as THREE from 'three';
 import { CABIN } from '../../core/fleet.js';
 import { C } from './surfaces.js';
 import { clamp, cross, sub } from './math.js';
@@ -14,13 +17,16 @@ const I = {
   dash: { color: 0x2b2d31, metal: 0.1, rough: 0.5 },
   card: { color: 0x4a4d53, metal: 0.1, rough: 0.7 },
   lining: { color: 0x9a9da1, metal: 0, rough: 0.9 },
-  wall: { color: 0x24262a, metal: 0, rough: 0.9 },
-  screen: { color: 0x07090b, metal: 0.4, rough: 0.12 },
+  wall: { color: 0x3a3c40, metal: 0, rough: 0.9 },
+  screen: { color: 0x14181c, metal: 0.6, rough: 0.1 },          // a dark glass, like the windows of a door: not a surface to be lit
   rail: { color: 0xb4b8bc, metal: 0.9, rough: 0.3 },
   seatGrey: { color: 0x555960, metal: 0, rough: 0.7 },
   seatCream: { color: 0x9a9486, metal: 0, rough: 0.6 },
   seatTan: { color: 0x8a6a4a, metal: 0, rough: 0.65 },
   bench: { color: 0x2f4f6a, metal: 0, rough: 0.8 },
+  gauge: { color: 0xb4b8bc, metal: 0.3, rough: 0.4 },
+  pedal: { color: 0x5a5e64, metal: 0.8, rough: 0.4 },
+  vent: { color: 0x303338, metal: 0.2, rough: 0.5 },
 };
 
 // The seats of each model are dark, light or tan; the others by CABIN. Numbers are metres from the foot of the windscreen
@@ -54,22 +60,51 @@ function room(c, x, y, back) {
   return { back: Math.min(back, Math.max(0.2, free - 0.18)), rest: free >= back + 0.18 };
 }
 
-/** One seat of the cushion at (x, z), its top at y: a cushion, a back leaning away from it and a head restraint. */
-function seat(c, x, y, z, w, back, paint) {
-  const r = room(c, x, y, back);
+/**
+ * One seat of the cushion at (x, z), its top at y: a cushion and a back with rounded edges (soft: fewer rings, for the rows behind the first),
+ * a head restraint and a seam along the cushion. wave 18; they were three boxes.
+ */
+function seat(c, x, y, z, w, back, paint, soft = false) {
+  const r = room(c, x, y, back), seg = soft ? [6, 3] : [8, 4];
   back = r.back;
-  c.m.box(paint, 0.5, 0.14, w, x, y - 0.07, z, 0, 0, -0.05);
-  c.m.box(paint, 0.12, back, w * 0.94, x - 0.27, y + back / 2 - 0.02, z, 0, 0, 0.2);
+  c.m.pill(paint, 0.5, 0.14, w, x, y - 0.07, z, 0, 0, -0.05, { seg });
+  c.m.pill(paint, 0.12, back, w * 0.94, x - 0.27, y + back / 2 - 0.02, z, 0, 0, 0.2, { seg });
   if (r.rest) c.m.box(paint, 0.09, 0.15, w * 0.46, x - 0.27 - Math.sin(0.2) * (back / 2 + 0.1), y + back + 0.05, z, 0, 0, 0.2);
+  c.m.strip(C.seam, [x - 0.18, y + 0.003 + 0.009, z], [x + 0.2, y + 0.003 - 0.009, z], 0.008, [0, 1, 0]);
+  c.part('seat seam');
 }
 
-/** A bench for n seats side by side across w: one cushion, one back, a head restraint for each. */
-function bench(c, x, y, z0, z1, n, back, paint) {
-  const w = z1 - z0, zc = (z0 + z1) / 2, r = room(c, x, y, back);
+/** A bench for n seats side by side across w: one cushion, one back, a head restraint for each, a seam along the cushion. */
+function bench(c, x, y, z0, z1, n, back, paint, soft = false, rings = 6) {
+  const w = z1 - z0, zc = (z0 + z1) / 2, r = room(c, x, y, back), seg = soft ? [rings, 3] : [8, 4];
   back = r.back;
-  c.m.box(paint, 0.5, 0.14, w, x, y - 0.07, zc, 0, 0, -0.05);
+  c.m.pill(paint, 0.5, 0.14, w, x, y - 0.07, zc, 0, 0, -0.05, { seg });
   c.m.box(paint, 0.12, back, w, x - 0.27, y + back / 2 - 0.02, zc, 0, 0, 0.2);
   if (r.rest) for (let k = 0; k < n; k++) c.m.box(paint, 0.09, 0.15, (w / n) * 0.44, x - 0.27 - Math.sin(0.2) * (back / 2 + 0.1), y + back + 0.05, z0 + (w / n) * (k + 0.5), 0, 0, 0.2);
+  c.m.strip(C.seam, [x - 0.18, y + 0.003 + 0.009, zc], [x + 0.2, y + 0.003 - 0.009, zc], 0.008, [0, 1, 0]);
+  c.part('seat seam');
+}
+
+/**
+ * The dashboard of a cabin: its pad is the box the cabin had; wave 18 puts a hood over the instruments of the driver (on the left, where
+ * the wheel is), two gauges and a pod under it on the face of the pad, and three vents across it. xr is the face of the pad towards the seats.
+ */
+function instruments(c, xr, dashTop, zd, zv) {
+  const hood = c.m, gauge = (z) => hood.geo(new THREE.CircleGeometry(0.05, 8).rotateY(-Math.PI / 2).translate(xr - 0.0305, dashTop - 0.1, z), I.gauge);
+  hood.box(I.screen, 0.03, 0.14, 0.5, xr - 0.015, dashTop - 0.1, zd);               // the pod the gauges sit in
+  gauge(zd - 0.12); gauge(zd + 0.12);
+  c.part('gauge', 2);
+  hood.box(I.dash, 0.12, 0.03, 0.56, xr - 0.01, dashTop + 0.012, zd);                // the hood: it stands out over the pod towards the driver
+  c.part('dash hood');
+  for (const z of [zv - 0.12, zv, zv + 0.12]) { hood.box(I.vent, 0.012, 0.03, 0.09, xr - 0.006, dashTop - 0.06, z); c.part('vent'); }
+}
+
+/** The rear-view mirror hanging from the header of the windscreen on its stalk, and the three pedals under the dashboard at the wheel. */
+function mirrorAndPedals(c, xm, ym, xp, yp, zp) {
+  c.m.tube(I.pedal, [xm, ym + 0.1, 0], [xm, ym + 0.02, 0], 0.01, 4);
+  c.m.box(I.dash, 0.03, 0.05, 0.2, xm, ym, 0);
+  c.part('rear-view mirror');
+  for (const dz of [-0.09, 0, 0.09]) { c.m.box(I.pedal, 0.025, 0.09, 0.06, xp, yp, zp + dz, 0, 0, 0.45); c.part('pedal'); }
 }
 
 /** The card of each door: a panel lining the side of the cabin from the floor to the belt, set inside the shell. */
@@ -107,7 +142,12 @@ function lining(c, x0, x1, paint = I.lining) {
 export function addCabin(car) {
   const cab = CABIN[car.v.id];
   if (!cab || car.burnt) return;
-  if (car.v.id === 'cyberbus') return busCabin(car);
+  const before = car.m.triangles;
+  if (car.v.id === 'cyberbus') busCabin(car); else carCabin(car, cab);
+  car.cabinTris = car.m.triangles - before;
+}
+
+function carCabin(car, cab) {
   const c = car, z = c.def.zones, hw = c.W / 2, L = { ...DEFAULT, ...(LAYOUT[c.v.id] || {}) };
   const cowl = z.cowl, st = c.stAt(cowl), floorY = L.floorY ?? c.stAt(cowl - 0.9).yb + L.floor, dashTop = st.yt - 0.07;
   const lastRow = cowl - L.hip - L.pitch * (cab.rows - 1);
@@ -134,13 +174,16 @@ export function addCabin(car) {
   c.m.box(I.screen, 0.03, 0.2, 0.4, cowl - 0.3, dashTop + 0.1, 0, 0, 0, -0.25);
   c.part('screen');
   c.steering(cowl - L.wheel, dashTop + 0.1, -L.gap, { seg: [4, 10] });
+  const xr = cowl - L.dash - 0.02;
+  instruments(c, xr, dashTop, -L.gap, 0.0);
+  mirrorAndPedals(c, z.roofF + 0.15, c.stAt(z.roofF + 0.15).yt - 0.12, xr - 0.06, floorY + 0.1, -L.gap);
 
   // the seats: two seats of a row apart, three or more on a bench
   const seatY = floorY + L.seat;
   for (let r = 0; r < cab.rows; r++) {
     const x = cowl - L.hip - L.pitch * r, n = cab.seats[r], sp = L.seatPaint;
-    if (n <= 2) { for (let k = 0; k < n; k++) { seat(c, x, seatY, (k ? 1 : -1) * L.gap, L.w, L.back, sp); c.part('seat'); } }
-    else { bench(c, x, seatY, -w * 0.96, w * 0.96, n, L.back, sp); c.part('seat', n); }
+    if (n <= 2) { for (let k = 0; k < n; k++) { seat(c, x, seatY, (k ? 1 : -1) * L.gap, L.w, L.back, sp, r > 0); c.part('seat'); } }
+    else { bench(c, x, seatY, -w * 0.96, w * 0.96, n, L.back, sp, true); c.part('seat', n); }
   }
   // a console between the front seats
   c.m.box(I.dash, 0.6, 0.18, 0.16, cowl - L.hip - 0.05, floorY + 0.12, 0);
@@ -169,11 +212,14 @@ function busCabin(c) {
   c.steering(xF - 1.55, floorY + 0.75, -0.6, { seg: [4, 10] });
   seat(c, xF - 2.1, seatY, -0.6, 0.5, 0.7, I.seatGrey);
   c.part('driver seat');
+  // the instruments sit on the face of the dash towards the driver (its box is 0.5 deep, centred at xF - 1.0), the mirror hangs at the header
+  instruments(c, xF - 1.0 - 0.25 - 0.02, floorY + 0.5, -0.6, 0.0);
+  mirrorAndPedals(c, z.roofF + 0.15, c.stAt(z.roofF + 0.15).yt - 0.12, xF - 1.0 - 0.25 - 0.08, floorY + 0.1, -0.6);
   // seven rows of benches for two, either side of the aisle
   for (let r = 0; r < cab.rows; r++) {
     const x = 2.2 - 1.1 * r;
     for (const s of [-1, 1]) {
-      bench(c, x, seatY, s > 0 ? 0.32 : -w, s > 0 ? w : -0.32, 2, 0.62, I.bench);
+      bench(c, x, seatY, s > 0 ? 0.32 : -w, s > 0 ? w : -0.32, 2, 0.62, I.bench, true, 5);
       c.part('bench'); c.part('seat', 2);
     }
   }

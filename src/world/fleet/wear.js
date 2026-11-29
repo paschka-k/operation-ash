@@ -54,13 +54,21 @@ export function applyWear(car) {
   meltLamps(car);
 }
 
-const SHARD = lin(0x252d33);
+const SHARD = lin(0x383d41);
 /**
- * The windows of a wreck. The loft leaves holes where the glass was and builds the inside of the shell behind them,
- * facing the cabin. Some of those inner cells (decided in coherent patches by the place on the car, so a pane is
- * knocked out here and stands there) are turned round to face out and painted dark and sooty: what is left of a
- * pane is a recessed, cracked piece (every triangle a different shade, a few of them bright where a crack catches
- * the light). No triangle is added or taken away. Returns {cells, kept}: the glass cells found and the ones left.
+ * Whether the pane of a wreck at the station x (the middle of the cell), whose band starts at height y, on the side (+1, -1), is left in its
+ * frame: decided in coherent patches by the place on the car, so a pane is knocked out here and stands there. The loft (car.js) builds the
+ * shell behind a window only where this says yes; breakGlass turns it round into a shard.
+ */
+export function paneKept(xm, y, band, side) {
+  return vnoise(xm * 2.3 + 5.1, y * 3.1 + band, side < 0 ? 7.3 : 2.9) > 0.5;
+}
+/**
+ * The windows of a wreck. The loft leaves holes where the glass was, and builds the inside of the shell behind a window only
+ * where a pane is left (paneKept, in coherent patches by the place on the car: a pane is knocked out here and stands there),
+ * facing the cabin. Those inner cells are turned round here to face out and painted dark and sooty: what is left of a pane is a
+ * recessed, cracked piece (every triangle a little different in shade, calmly, a crack only glossier). No triangle is added or
+ * taken away. Returns {cells, kept}: the glass cells of the model (car.glassCells) and the ones left.
  */
 export function breakGlass(car) {
   const m = car.m, P = m.pos, N = m.nor, K = m.col, S = m.surf, xs = car.stations;
@@ -94,7 +102,7 @@ export function breakGlass(car) {
     const key = lo * 64 + band * 2 + (z < 0 ? 1 : 0);
     let keep = cells.get(key);
     if (keep === undefined) {
-      keep = vnoise(xm * 2.3 + 5.1, sec[band][1] * 3.1 + band, z < 0 ? 7.3 : 2.9) > 0.5;
+      keep = paneKept(xm, sec[band][1], band, z < 0 ? -1 : 1);
       cells.set(key, keep);
       if (keep) kept++;
     }
@@ -102,15 +110,16 @@ export function breakGlass(car) {
     // face out: swap two vertices, turn the normals round
     for (const arr of [P, N, K, S]) for (let k = 0; k < 3; k++) { const tmp = arr[o + 3 + k]; arr[o + 3 + k] = arr[o + 6 + k]; arr[o + 6 + k] = tmp; }
     for (let k = 0; k < 9; k++) N[o + k] = -N[o + k];
+    // calm: every triangle a little different (within 13 % of the shade), a crack only a little glossier
     const a = hash1(t * 3 + 1), b = hash1(t * 3 + 2), crack = b < 0.16;
-    const f = (0.7 + 0.9 * a) * (crack ? 2.4 : 1);
+    const f = 0.87 + 0.26 * a;
     for (let v = 0; v < 3; v++) {
       const q = o + v * 3;
       K[q] = SHARD.r * f; K[q + 1] = SHARD.g * f; K[q + 2] = SHARD.b * f;
       S[q] = crack ? 0.7 : 0.4; S[q + 1] = crack ? 0.12 : 0.22; S[q + 2] = 0;
     }
   }
-  return { cells: cells.size, kept };
+  return { cells: car.glassCells ?? cells.size, kept };
 }
 
 /**
@@ -130,7 +139,7 @@ export function meltLamps(car) {
     const x = P[s], y = P[s + 1], z = P[s + 2], h = vnoise(x * 21, y * 21, z * 21);
     const out = 0.002 + 0.007 * h;
     P[s] += N[s] * out; P[s + 1] += N[s + 1] * out - 0.004 * h; P[s + 2] += N[s + 2] * out;
-    K[s] = lerp(K[s], MELT.r, 0.85); K[s + 1] = lerp(K[s + 1], MELT.g, 0.85); K[s + 2] = lerp(K[s + 2], MELT.b, 0.85);
+    K[s] = lerp(K[s], MELT.r, 0.92); K[s + 1] = lerp(K[s + 1], MELT.g, 0.92); K[s + 2] = lerp(K[s + 2], MELT.b, 0.92);   // the head lamp, white, burnt to the lighter soot of the palette, still ends dark
     S[s] = 0.12; S[s + 1] = 0.16 + 0.1 * h;
   }
 }
@@ -250,7 +259,7 @@ function charred(w, rnd, off, box) {
     }
     // soot: what faces up is blacker
     if (ny > 0) {
-      const sk = 1 - 0.5 * clamp(ny, 0, 1) * (0.45 + 0.55 * vnoise(x * 1.7 + off[2], y * 1.7 + off[0], z * 1.7 + off[1]));
+      const sk = 1 - 0.3 * clamp(ny, 0, 1) * (0.45 + 0.55 * vnoise(x * 1.7 + off[2], y * 1.7 + off[0], z * 1.7 + off[1]));
       r *= sk; g *= sk; b *= sk;
     }
     for (const p of ash) {

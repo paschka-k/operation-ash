@@ -8,6 +8,8 @@
 //   - the sides round the tyre follow its radius (a sagitta of 5.5 mm: no polygon shows from 3 m)
 //   - the brake disc, the hub and the calliper are drawn on their visible side only, the rim face by its style
 //     with as few segments as keep the shape of its spokes
+//   - every style has a brake (wave 18): the solid covers of the aero, turbine and hex wheels have slots between their blades and spokes
+//     (every other facet of the hex), and the disc and the calliper lie behind them, a little coarser than behind an open style
 
 import { TAU, lerp, place } from './math.js';
 import { C, burnt } from './surfaces.js';
@@ -20,7 +22,7 @@ export function wheelMesher(key, make) {
   return w;
 }
 
-/** Styles whose face is a solid cover: the barrel, the brake and the calliper behind it are never seen, so they are not built. */
+/** Styles whose face is a cover with slots in it: a coarser disc behind it, no barrel (see buildWheel). */
 const COVERED = new Set(['aero', 'turbine', 'hex']);
 
 /** Sides round a tyre of radius R: even, so that the top and the bottom are corners; the polygon is off the circle by 5.5 mm at most. */
@@ -159,9 +161,10 @@ export function buildWheel(R, W, o, isBurnt) {
     const L0 = ring(rimR - 0.016, face + 0.004, a0), L1 = ring(rimR - 0.016, face + 0.004, a1), L2 = ring(rimR + 0.006, face, a1), L3 = ring(rimR + 0.006, face, a0);
     m.quad(L0, L3, L2, L1, P(o.lip ?? o.rim ?? C.rimSilver));
   }
-  if (!COVERED.has(style)) {
-    // the rim barrel, seen through the spokes (facing the axle)
-    for (let s = 0; s < rseg; s++) {
+  const slotted = COVERED.has(style);
+  {
+    // the rim barrel, seen through the spokes (facing the axle); behind the slots of a cover the brake is what is seen, not the barrel
+    if (!slotted) for (let s = 0; s < rseg; s++) {
       const a0 = (s / rseg) * TAU, a1 = ((s + 1) / rseg) * TAU;
       const A = ring(rimR, -hw * 0.8, a0), B = ring(rimR, -hw * 0.8, a1), Cc = ring(rimR, face, a1), D = ring(rimR, face, a0);
       const i0 = [-Math.cos(a0), -Math.sin(a0), 0], i1 = [-Math.cos(a1), -Math.sin(a1), 0];
@@ -169,7 +172,7 @@ export function buildWheel(R, W, o, isBurnt) {
       m.tri(A, Cc, B, P(C.rimDark), i0, i1, i1);
     }
     // the brake disc (its face and its edge: the back of it faces the car) and its calliper behind the spokes
-    const discR = rimR * 0.82, discZ = -hw * 0.15, dseg = 14;
+    const discR = rimR * 0.82, discZ = -hw * 0.15, dseg = slotted ? 10 : 14;
     annulus(m, P(C.disc), discR * 0.42, discR, discZ + 0.014, dseg);
     for (let s = 0; s < dseg; s++) {
       const a0 = (s / dseg) * TAU, a1 = ((s + 1) / dseg) * TAU;
@@ -179,7 +182,8 @@ export function buildWheel(R, W, o, isBurnt) {
     }
     drum(m, P(C.hub), discR * 0.42, -hw * 0.05 - 0.03, -hw * 0.05 + 0.03, 8);
     const cal = P(o.caliper === 'red' ? C.caliperRed : C.caliperGrey);
-    m.with(place(0, 0, -hw * 0.12, 0, 0, o.caliperAt ?? 2.2), () => slab(m, cal, rimR * 0.36, rimR * 0.5, 0.075, discR * 0.86, 0, 0));
+    // the hex cover is open in every other facet, and the calliper stands in the middle of one of them
+    m.with(place(0, 0, -hw * 0.12, 0, 0, o.caliperAt ?? (style === 'hex' ? Math.PI / 2 : 2.2)), () => slab(m, cal, rimR * 0.36, rimR * 0.5, 0.075, discR * 0.86, 0, 0));
   }
   // the face of the rim, by style
   rimFace(m, style, rimR, face, P, o);
@@ -216,8 +220,9 @@ export function rimFace(m, style, rimR, face, P, o) {
   drum(m, main, r0, face - 0.055 - dish, face - 0.005 - dish, 8);
   switch (style) {
     case 'aero': {
-      // a flat cover, dark, with five swept blades lighter than it
-      annulus(m, P(C.aero), r0, r1, face - 0.012, 12);
+      // a flat cover with five swept blades lighter than it: a dark ring at the hub and one at the rim, and between the blades the brake
+      annulus(m, P(C.aero), r0, r0 * 1.9, face - 0.012, 8);
+      annulus(m, P(C.aero), r1 * 0.9, r1, face - 0.012, 12);
       for (let i = 0; i < 5; i++) spoke(m, P(o.blade ?? C.rimGrey), (i / 5) * TAU, r0 * 1.1, r1 * 0.97, 0.05, 0.11, face - 0.004, face - 0.006, 0.01, 0.9, 2);
       break;
     }
@@ -234,7 +239,8 @@ export function rimFace(m, style, rimR, face, P, o) {
       break;
     }
     case 'turbine': {
-      annulus(m, P(C.rimDark), r0, r1, face - 0.03, 12);
+      annulus(m, P(C.rimDark), r0, r0 * 1.8, face - 0.03, 8);
+      annulus(m, P(C.rimDark), r1 * 0.88, r1, face - 0.03, 12);
       for (let i = 0; i < 12; i++) spoke(m, main, (i / 12) * TAU, r0, r1, 0.04, 0.05, face - dish * 0.5, face, 0.02, 0.55, 2);
       break;
     }
@@ -243,9 +249,10 @@ export function rimFace(m, style, rimR, face, P, o) {
       break;
     }
     case 'hex': {
-      // the pickup's cover: six flat facets round a hexagonal hub, dark
+      // the pickup's cover: six flat facets round a hexagonal hub, dark; every other one is a slot, with the brake behind it
       const n = 6;
       for (let i = 0; i < n; i++) {
+        if (i % 2 === 0) continue;
         const a0 = (i / n) * TAU, a1 = ((i + 1) / n) * TAU;
         const A = [r0 * Math.cos(a0), r0 * Math.sin(a0), face], B = [r0 * Math.cos(a1), r0 * Math.sin(a1), face];
         const am = (a0 + a1) / 2;

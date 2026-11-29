@@ -38,25 +38,51 @@ function grime() {
 const LAMP_DAY = 0.14;
 const lampFactor = (gr) => (gr && gr.atm && gr.atm.night && gr.bloom ? 1 : LAMP_DAY);
 
+/**
+ * The gloss of the lacquer. The environment of the scene is the sky and a plane of ground bounce, nothing of the street, and a
+ * paint (a dielectric: F0 0.04) shows of it only what Fresnel lets through, so a dark body read as a flat plane. Two numbers
+ * of the shader: `uEnv` multiplies what the environment gives to the specular light of a paint (less on a metal: a chrome rim
+ * or a steel panel already shines as much as it should), `uRim` lifts it at the edge, where the Fresnel term of a real clear
+ * coat is strong and the geometry of the body is turning away. Both are uniforms read in onBeforeCompile; the material has no
+ * envMap of its own (the scene gives it), so material.envMapIntensity would do nothing.
+ */
+const GLOSS = { env: 1.4, rim: 0.9 };
+
+/**
+ * The lights chunk the renderer builds its cascaded shadows from (pipeline.js _csmBegin) is a copy that never sets material.dfg, the lookup
+ * of the split-sum table that scales the specular of the environment: it stays 0, and with it every reflection of the sky off every
+ * material of the game (a black car was black, wave 18). The fleet sets it itself, where the reflection is read.
+ */
+const DFG = 'material.dfg = texture2D( dfgLUT, vec2( material.roughness, saturate( dot( geometryNormal, geometryViewDir ) ) ) ).rg;';
+
 /** The one material of the set for a renderer: colour per vertex times grime, metalness, roughness and glow from `surf`. */
 export function fleetMaterial(gr) {
-  const lamp = { value: lampFactor(gr) };
+  const lamp = { value: lampFactor(gr) }, env = { value: GLOSS.env }, rim = { value: GLOSS.rim };
   const tex = grime();
   tex.map.colorSpace = THREE.SRGBColorSpace;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1, map: tex.map, roughnessMap: tex.rough });
   // shadows and occlusion come from the low hulls (World.casterProxies, World.aoProxies)
-  m.userData = { casterProxy: true, aoProxy: true, texWorld: [1.25, 1.25] };
+  m.userData = { casterProxy: true, aoProxy: true, texWorld: [1.25, 1.25], gloss: { env, rim } };     // gloss: the two uniforms, to be tuned from a console
   if (gr && gr.prepareMaterial) gr.prepareMaterial(m);
   const hook = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeRender = () => { lamp.value = lampFactor(gr); };
   m.onBeforeCompile = (shader, renderer) => {
     if (hook) hook.call(m, shader, renderer);
-    shader.uniforms.uLamp = lamp;
+    shader.uniforms.uLamp = lamp; shader.uniforms.uEnv = env; shader.uniforms.uRim = rim;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 surf;\nvarying vec3 vSurf;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSurf;\nuniform float uLamp;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSurf;\nuniform float uLamp;\nuniform float uEnv;\nuniform float uRim;')
+      .replace('#include <lights_fragment_maps>', [
+        DFG,
+        '#include <lights_fragment_maps>',
+        '#if defined( RE_IndirectSpecular )',
+        // the edge lift is for the dark paints: a light one is already near white there and would only blow out
+        'float fleetRim = pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), 3.0 ) * ( 1.0 - clamp( dot( diffuseColor.rgb, vec3( 0.2127, 0.7152, 0.0722 ) ) * 1.6, 0.0, 0.8 ) );',
+        'radiance *= mix( uEnv, 1.0 + 0.3 * ( uEnv - 1.0 ), metalnessFactor ) * ( 1.0 + uRim * fleetRim );',
+        '#endif',
+      ].join('\n'))
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp( roughnessFactor * vSurf.y, 0.04, 1.0 );')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= vSurf.x;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vSurf.z * uLamp;\ndiffuseColor.rgb *= mix( 1.0, uLamp, clamp( vSurf.z, 0.0, 1.0 ) );');
@@ -77,7 +103,7 @@ const GLASS = { opacity: 0.4, grazing: 0.9, power: 3 };
  * vertex format of the body (position, normal, colour, surf, uv); its colour per vertex is the tint of the model.
  */
 export function fleetGlass(gr) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.05, transparent: true, opacity: GLASS.opacity, depthWrite: false });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.14, transparent: true, opacity: GLASS.opacity, depthWrite: false });
   m.name = 'fleetGlass';
   m.userData = { casterProxy: true };
   if (gr && gr.prepareMaterial) gr.prepareMaterial(m);
@@ -86,7 +112,7 @@ export function fleetGlass(gr) {
   const hook = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = (shader, renderer) => {
     if (hook) hook.call(m, shader, renderer);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', [
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', DFG + '\n#include <lights_fragment_maps>').replace('#include <opaque_fragment>', [
       `float paneFresnel = pow( 1.0 - clamp( abs( dot( normalize( vViewPosition ), normal ) ), 0.0, 1.0 ), ${GLASS.power.toFixed(1)} );`,
       `diffuseColor.a = mix( diffuseColor.a, ${GLASS.grazing.toFixed(2)}, paneFresnel );`,
       '#include <opaque_fragment>',

@@ -10,6 +10,7 @@ import { test, assert } from '../harness.mjs';
 import { FLEET, FLEET_BUDGET, footprintOf } from '../../src/core/fleet.js';
 import { vehicleGeometry, buildVehicle, fleetMaterials } from '../../src/world/fleet.js';
 import { goldenNumbers, standIn, paintOf, variantOf } from '../../tools/fleet-stats.mjs';
+import * as SURF from '../../src/world/fleet/surfaces.js';
 
 const read = (name) => JSON.parse(fs.readFileSync(new URL('./golden/' + name, import.meta.url), 'utf8')).variants;
 const WHEELS = read('wheels.json'), BODY = read('body.json');
@@ -120,6 +121,60 @@ test('wheels: every wheel is a tyre with a sidewall rib, a tread and its rim fac
   let top = -Infinity;
   for (let i = 0; i < tread.pos.length; i += 3) top = Math.max(top, Math.hypot(tread.pos[i], tread.pos[i + 1]));
   assert.ok(top > 0.385 + 0.006, 'the blades stand out of the tread: ' + top.toFixed(4));
+});
+
+// ------------------------------------------------------------------------------------------------ the brakes (wave 18)
+/** The paint of a vertex of a Mesher, as colour and surface: does the triangle at index t wear `paint`? */
+const wearsPaint = (m, t, paint) => {
+  const c = new THREE.Color(paint.color), i = t * 9;
+  return Math.abs(m.col[i] - c.r) < 1e-5 && Math.abs(m.col[i + 1] - c.g) < 1e-5 && Math.abs(m.col[i + 2] - c.b) < 1e-5 && Math.abs(m.surf[i] - paint.metal) < 1e-5 && Math.abs(m.surf[i + 1] - paint.rough) < 1e-5;
+};
+/** The first face that looks at a ray going along -z from the outside of a wheel at (x, y), as the index of its triangle, or -1. */
+function firstFace(m, x, y) {
+  const P = m.pos;
+  let best = -1, bestT = Infinity;
+  for (let t = 0; t < P.length / 9; t++) {
+    const i = t * 9, e1 = [P[i + 3] - P[i], P[i + 4] - P[i + 1], P[i + 5] - P[i + 2]], e2 = [P[i + 6] - P[i], P[i + 7] - P[i + 1], P[i + 8] - P[i + 2]];
+    const nz = e1[0] * e2[1] - e1[1] * e2[0];                                          // the z of the normal; the ray goes along -z, so a face looks at it when nz > 0
+    if (nz <= 1e-12) continue;
+    const a = (x - P[i]) * e2[1] - (y - P[i + 1]) * e2[0], b = (y - P[i + 1]) * e1[0] - (x - P[i]) * e1[1], u = a / nz, v = b / nz;
+    if (u < 0 || v < 0 || u + v > 1) continue;
+    const z = P[i + 2] + u * e1[2] + v * e2[2];
+    if (-z < bestT) { bestT = -z; best = t; }
+  }
+  return best;
+}
+
+test('brakes: every style of wheel has a disc and a calliper, and they can be seen from the side: the covered styles (aero, turbine, hex) have slots in the cover, the disc lies behind the rim', async () => {
+  const { buildWheel } = await import('../../src/world/fleet/wheels.js');
+  const { C } = await import('../../src/world/fleet/surfaces.js');
+  const bad = [];
+  for (const style of ['spoke5', 'spoke6', 'spoke10', 'blade', 'truck', 'aero', 'turbine', 'hex']) {
+    const m = buildWheel(0.34, 0.235, { rimR: 0.229, style, caliper: 'red' }, false), n = m.pos.length / 9;
+    let disc = 0, cal = 0;
+    for (let t = 0; t < n; t++) { if (wearsPaint(m, t, C.disc)) disc++; if (wearsPaint(m, t, C.caliperRed)) cal++; }
+    if (!(disc > 0 && cal > 0)) { bad.push(`${style}: ${disc} triangles of disc, ${cal} of calliper`); continue; }
+    // rays along the axle at 3 radii between the hub and the rim, 24 angles: how many of them see the disc or the calliper first
+    let seen = 0, tried = 0;
+    for (const r of [0.07, 0.12, 0.17]) for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2, t = firstFace(m, r * Math.cos(a), r * Math.sin(a));
+      tried++;
+      if (t >= 0 && (wearsPaint(m, t, C.disc) || wearsPaint(m, t, C.caliperRed))) seen++;
+    }
+    if (seen / tried < 0.06) bad.push(`${style}: the disc and the calliper are seen by ${seen} of ${tried} rays`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('brakes: every one of the 13 whole models has them on its wheels: a disc and a calliper in the tail of its geometry', () => {
+  const { C } = SURF, lin = (c) => new THREE.Color(c.color);
+  for (const v of FLEET) {
+    const g = variantOf(v.id), K = g.geometry.attributes.color.array, S = g.geometry.attributes.surf.array, total = g.geometry.attributes.position.count;
+    let disc = 0, cal = 0;
+    const same = (i, p) => { const c = lin(p); return Math.abs(K[i * 3] - c.r) < 1e-5 && Math.abs(K[i * 3 + 1] - c.g) < 1e-5 && Math.abs(K[i * 3 + 2] - c.b) < 1e-5 && Math.abs(S[i * 3] - p.metal) < 1e-5; };
+    for (let i = total - g.wheelTris * 3; i < total; i++) { if (same(i, C.disc)) disc++; if (same(i, C.caliperRed) || same(i, C.caliperGrey)) cal++; }
+    assert.ok(disc > 0 && cal > 0, `${v.id}: ${disc} vertices of disc, ${cal} of calliper in its wheels`);
+  }
 });
 
 test('golden: the rest of the body of every variant keeps its vertices and its bounding box', () => {

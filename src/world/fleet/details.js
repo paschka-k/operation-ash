@@ -9,7 +9,7 @@ import { clamp } from './math.js';
 
 // Local paints: dark rubber for the blades, a glossy blank for the destination board.
 const D = {
-  rubber: { color: 0x0b0b0c, metal: 0, rough: 0.85 },
+  rubber: { color: 0x2c2c2e, metal: 0, rough: 0.85 },
   board: { color: 0x0a0c0e, metal: 0.5, rough: 0.1 },
   door: { color: 0x0d1013, metal: 0.6, rough: 0.08 },        // the window of a door: dark and glossy, but not a pane (the body behind it is solid)
 };

@@ -9,12 +9,13 @@ import { C, CHAR, bodyPaint, burnt } from './surfaces.js';
 import { footprintOf } from '../../core/fleet.js';
 import { Mesher } from './mesher.js';
 import { wheelMesher, buildWheel } from './wheels.js';
+import { paneKept } from './wear.js';
 
 /** How far the body may stand out of its ground plan, metres (the ground plan test of the task allows a centimetre). */
 const FIT = 0.006;
 
 /** The glass of a door mirror: reflective and dark, but not a pane (the panes are C.glass and C.clear, which go to the glass geometry). */
-const MIRROR_GLASS = { color: 0x10141a, metal: 0.9, rough: 0.06 };
+const MIRROR_GLASS = { color: 0x5c646c, metal: 0.9, rough: 0.06 };
 
 // ------------------------------------------------------------------------------------- sections
 // A half section runs from the bottom centre out and up the side to the top centre: eleven points,
@@ -172,14 +173,16 @@ export class Car {
     const inHouse = z.cowl !== undefined && x < z.cowl && x > z.deck;
     if (!inHouse) return body;
     if (j <= 6) {
-      if (z.side === false) return null;
+      // an open car has no side glass, but the foot of its windscreen has a pillar: the strips beside the glass were holes to the ground
+      if (z.side === false) return x > z.deck ? (z.pillar ?? C.trim) : null;
       if (x > z.sideR && x < z.sideF && !(z.pillars || []).some(([px, ph]) => Math.abs(x - px) < ph)) return z.glass ?? C.glass;
       return z.pillar ?? C.trim;
     }
     if (j === 7) return z.rail ?? C.trim;
     if (x > z.roofF) return z.glass ?? C.glass;                                  // windscreen
     if (x < z.roofR) return z.rearGlass === false ? body : (z.glass ?? C.glass);   // rear window
-    return z.roof === 'body' ? body : z.roof === 'trim' ? C.trim : (z.glass ?? C.glass);
+    const roof = z.roof === 'body' ? body : z.roof === 'trim' ? C.trim : (z.glass ?? C.glass);
+    return this.burnt && roof === (z.glass ?? C.glass) ? body : roof;      // the glass roof of a wreck is sooty metal, not a hole (its windows are)
   }
 
   _loft(xs, grid, def) {
@@ -211,15 +214,25 @@ export class Car {
       const l = Math.hypot(...s);
       return l < 1e-8 ? f : [s[0] / l, s[1] / l, s[2] / l];
     };
-    const inner = def.inner || (() => false);
+    const open = def.inner || (() => false);
+    this.glassCells = 0;
+    // The inside of the shell: an open car's cockpit has it all (the tub and its floor). A wreck has the shards of the panes that are left,
+    // and nothing else here: a floor and a far wall come from _tub, coarse, because the skin is closed wherever it is not a window.
+    const inside = (A, B, Cc, D, nA, nB, nC, nD, ip, s) => {
+      const k = 0.03, q = (p, n) => [p[0] - n[0] * k, p[1] - n[1] * k, p[2] - n[2] * k];
+      const iA = q(A, nA), iB = q(B, nB), iC = q(Cc, nC), iD = q(D, nD);
+      const m = (p) => [p[0], p[1], p[2] * s], neg = (n) => [-n[0], -n[1], -n[2] * s];
+      if (s > 0) { this.m.tri(iA, iC, iB, ip, neg(nA), neg(nC), neg(nB)); this.m.tri(iA, iD, iC, ip, neg(nA), neg(nD), neg(nC)); }
+      else { this.m.tri(m(iA), m(iB), m(iC), ip, neg(nA), neg(nB), neg(nC)); this.m.tri(m(iA), m(iC), m(iD), ip, neg(nA), neg(nC), neg(nD)); }
+    };
     for (let i = 0; i < N - 1; i++) {
-      const xm = (xs[i] + xs[i + 1]) / 2;
+      const xm = (xs[i] + xs[i + 1]) / 2, mid = this.burnt ? this.sectionAt(xm) : null;
       for (let j = 0; j < K - 1; j++) {
         const f = fn[i][j];
         if (!f) continue;
         let paint = this.paintAt(xm, j);
-        const shell = this.burnt || inner(xm, j);
-        if ((paint === C.glass || paint === C.clear) && this.burnt) paint = null;            // the glass is gone
+        const sunk = open(xm, j), hole = this.burnt && (paint === C.glass || paint === C.clear);
+        if (hole || j === 0) paint = null;      // the glass of a wreck is gone; the underside is not built, nobody sees it
         const A = P(i, j), B = P(i + 1, j), Cc = P(i + 1, j + 1), D = P(i, j + 1);
         const nA = vn(i, j, f), nB = vn(i + 1, j, f), nC = vn(i + 1, j + 1, f), nD = vn(i, j + 1, f);
         for (const s of [1, -1]) {
@@ -229,16 +242,65 @@ export class Car {
             if (s > 0) { M.tri(A, B, Cc, pp, nA, nB, nC); M.tri(A, Cc, D, pp, nA, nC, nD); }
             else { M.tri(m(A), m(Cc), m(B), pp, mn(nA), mn(nC), mn(nB)); M.tri(m(A), m(D), m(Cc), pp, mn(nA), mn(nD), mn(nC)); }
           }
-          // the inside of the shell: a burnt car seen through its empty windows, an open car's tub
-          if (shell && (j > 0 || !this.burnt)) {
-            const ip = this.burnt ? C.charInside : C.tub, k = 0.03;
-            const q = (p, n) => [p[0] - n[0] * k, p[1] - n[1] * k, p[2] - n[2] * k];
-            const iA = q(A, nA), iB = q(B, nB), iC = q(Cc, nC), iD = q(D, nD);
-            const neg = (n) => [-n[0], -n[1], -n[2] * s];
-            if (s > 0) { this.m.tri(iA, iC, iB, ip, neg(nA), neg(nC), neg(nB)); this.m.tri(iA, iD, iC, ip, neg(nA), neg(nD), neg(nC)); }
-            else { this.m.tri(m(iA), m(iB), m(iC), ip, neg(nA), neg(nB), neg(nC)); this.m.tri(m(iA), m(iC), m(iD), ip, neg(nA), neg(nC), neg(nD)); }
+          if (sunk) inside(A, B, Cc, D, nA, nB, nC, nD, this.burnt ? C.charTub : j === 0 ? C.floor : C.tub, s);
+          else if (hole) {
+            this.glassCells++;
+            if (paneKept(xm, mid[j][1], j, s)) inside(A, B, Cc, D, nA, nB, nC, nD, C.charInside, s);     // wear.js breakGlass turns it round into a shard
           }
         }
+      }
+    }
+    if (this.burnt || def.inner) this._tub(xs);
+  }
+
+  /**
+   * What a looker sees through the empty windows of a wreck, built coarse: a floor, the far wall up to the belt, the underside of the roof and
+   * a bulkhead at each end of the cabin, at stations half a metre apart. The skin outside is closed wherever it is not a window, so the
+   * shell behind the rest of it (it was 40 % of the triangles of a wreck) would be seen by nobody. An open car has the same under its
+   * windscreen (the footwell: its glass is clear, and there was the ground behind it); its cockpit is built in the loft.
+   */
+  _tub(xs) {
+    const z = this.def.zones || {};
+    if (z.cowl === undefined) return;
+    // an open car's cockpit is its own tub (above): the floor under the windscreen is what is left to build
+    const from = z.open ? z.open[1] : (z.deck ?? xs[0]);
+    const x0 = Math.max(xs[0] + 0.05, from - 0.05), x1 = Math.min(xs[xs.length - 1] - 0.05, z.cowl + 0.1), list = [];
+    const ipFloor = this.burnt ? C.charTub : C.floor, ip = this.burnt ? C.charTub : C.tub;
+    if (x1 - x0 < 0.3) return;
+    const n = Math.max(1, Math.round((x1 - x0) / 0.5));
+    for (let k = 0; k <= n; k++) list.push(x0 + ((x1 - x0) * k) / n);
+    const ring = (x) => {
+      // the right half of the inside at x, from the middle of the floor to the middle of the roof: floor out to the widest point of the body (so
+      // that no ray from above slips between the wall and the skin), belt, foot of the roof rail, roof
+      const q = this.sectionAt(x), at = (j, dz, dy) => [x, q[j][1] + dy, q[j][0] + dz], k = 0.03;
+      const floor = q[0][1] + 0.06;
+      return [[x, floor, 0], [x, floor, q[3][0] - k], at(5, -k, -0.01), at(7, -k, -k), [x, q[10][1] - k, 0]];
+    };
+    const rings = list.map(ring);
+    const face = (a, b, c, d, nrm, paint = ip) => {
+      const t = cross(sub(b, a), sub(c, a));
+      if (t[0] * nrm[0] + t[1] * nrm[1] + t[2] * nrm[2] >= 0) this.m.quad(a, b, c, d, paint); else this.m.quad(a, d, c, b, paint);
+    };
+    for (let k = 0; k < rings.length - 1; k++) {
+      const R0 = rings[k], R1 = rings[k + 1];
+      for (const s of [1, -1]) {
+        const m = (p) => [p[0], p[1], p[2] * s];
+        for (const e of [0, 1, 3]) {          // the floor, the wall to the belt, the roof; not 2: that is the window, and it stays open
+          const a = m(R0[e]), b = m(R1[e]), c = m(R1[e + 1]), d = m(R0[e + 1]);
+          const dz = R0[e + 1][2] - R0[e][2], dy = R0[e + 1][1] - R0[e][1];
+          if (Math.hypot(dz, dy) < 1e-4) continue;
+          // the inward normal of the segment of the half section: outward is (dy, -dz) as (z, y) on the right side
+          face(a, b, c, d, e === 0 ? [0, 1, 0] : [0, dz, -dy * s], e === 0 ? ipFloor : ip);
+        }
+      }
+    }
+    for (const [R, dir] of [[rings[0], 1], [rings[rings.length - 1], -1]]) {
+      const full = [...R, ...R.slice(1, -1).reverse().map((p) => [p[0], p[1], -p[2]])];
+      const c = [R[0][0], (R[0][1] + R[4][1]) / 2, 0];
+      for (let e = 0; e < full.length; e++) {
+        const a = full[e], b = full[(e + 1) % full.length], t = cross(sub(a, c), sub(b, c));
+        if (Math.hypot(...t) < 1e-10) continue;
+        if (t[0] * dir > 0) this.m.tri(c, a, b, ip, [dir, 0, 0], [dir, 0, 0], [dir, 0, 0]); else this.m.tri(c, b, a, ip, [dir, 0, 0], [dir, 0, 0], [dir, 0, 0]);
       }
     }
   }
@@ -411,6 +473,16 @@ export class Car {
     if (z0 >= 0 && o.both !== false) one(-z1, -z0);
   }
 
+  /**
+   * A lamp on the nose or the tail: the lens (the paint, with its glow) in a dark housing a centimetre wider all round it, instead of a
+   * flat strip of the glowing paint on the skin. The housing lies 3 mm under the lens (end() `out`), so nothing of the lens is lost.
+   */
+  lampEnd(paint, end, z0, z1, y0, y1, o = {}) {
+    const pad = o.pad ?? 0.012, out = o.out ?? 0.006;
+    this.end(C.lamp, end, z0 >= 0 ? Math.max(0, z0 - pad) : z0 - pad, z1 + pad, y0 - pad, y1 + pad, { ...o, out: out - 0.003 });
+    this.end(paint, end, z0, z1, y0, y1, o);
+  }
+
   // ------------------------------------------------------------------ wheels
   /**
    * Axles before the hull: [{x, R, w (tyre width), rim, rimR, style, caliper, dual}], arch radius and shape.
@@ -448,22 +520,21 @@ export class Car {
 
   // ------------------------------------------------------------------ small parts
   /**
-   * A door mirror on a mount at (x, y) of the right side, mirrored: a foot on the door, a stalk, the housing and
-   * the glass of the mirror (the mirror glass is a paint of its own, not a pane: it stays in the opaque body).
+   * A door mirror on a mount at (x, y) of the right side, mirrored, FOLDED against the door: a foot on the door, a short stalk and the
+   * housing lying along the skin, trailing back, 1 cm off it. The collider of a place is cut from the width of the body, so a mirror
+   * that stood out of it (up to 34 cm) was outside every box; folded, it stands out 8 cm at most (tests/tools/fleet-body.test.mjs).
    * Built into this.mir, the tail of the body, so that the ground plan of the model can be read without them.
    */
   mirrors(x, y, o = {}) {
     y = Math.min(y, this.stAt(x).yt - 0.04);
     const sp = this.sidePoint(x, y);
     if (!sp) return;
-    const z = sp.z, len = o.len ?? 0.2, h = o.h ?? 0.11, d = o.d ?? 0.07, paint = this.p(o.paint ?? this.paint), M = this.mir;
+    const z = sp.z, len = o.len ?? 0.2, h = o.h ?? 0.11, d = Math.min(o.d ?? 0.07, 0.065), paint = this.p(o.paint ?? this.paint), M = this.mir;
     for (const s of [1, -1]) {
-      const m = place(x, y + (o.up ?? 0.03), s * (z + 0.03 + len / 2), 0, s * -0.12, 0);
-      M.with(m, () => {
-        M.geo(new THREE.CapsuleGeometry(h / 2, len - h, 2, 6).rotateX(Math.PI / 2).scale(d / h, 1, 1), paint);
-        M.box(this.p(MIRROR_GLASS), 0.004, h * 0.75, len * 0.8, -d / 2 - 0.001, 0, 0);
-      });
-      M.tube(this.p(o.stalk ?? C.trim), [x + 0.02, y - 0.03, s * (z - 0.01)], [x, y + (o.up ?? 0.03) - 0.02, s * (z + 0.05)], 0.012, 4);
+      const zc = s * (z + 0.012 + d / 2);
+      const m = place(x - len * 0.2, y + (o.up ?? 0.03), zc, 0, s * 0.06, 0);
+      M.with(m, () => M.geo(new THREE.CapsuleGeometry(h / 2, len - h, 2, 6).rotateZ(Math.PI / 2).scale(1, 1, d / h), paint));
+      M.tube(this.p(o.stalk ?? C.trim), [x + 0.02, y - 0.03, s * (z - 0.005)], [x - len * 0.05, y + (o.up ?? 0.03) - 0.015, s * (z + 0.012)], 0.012, 4);
       M.box(this.p(C.trim), 0.07, 0.06, 0.014, x + 0.02, y - 0.03, s * (z + 0.003));   // the foot on the door
     }
     this.part('mirror', 2); this.part('mirror mount', 2);
@@ -488,14 +559,24 @@ export class Car {
     }
   }
 
-  /** A seat: cushion and back, at (x, z) facing +x, mirrored if z > 0. */
+  /**
+   * A seat: a cushion with rounded edges, a back that leans and a head restraint, at (x, z) facing +x, with a seam laid along the cushion
+   * and another down the back. A wreck's are bare wire (nothing of the stuffing is left).
+   */
   seats(x, zs, y, paint, o = {}) {
     const wd = o.w ?? 0.5, back = o.back ?? 0.62;
     const pp = this.burnt ? C.wire : paint;
     for (const z of zs) {
-      this.m.box(pp, 0.5, 0.12, wd, x, y + 0.06, z, 0, 0, -0.08);
-      this.m.box(pp, 0.13, back, wd * 0.92, x - 0.27, y + back / 2 + 0.05, z, 0, 0, 0.22);
-      if (!this.burnt) this.m.box(pp, 0.1, 0.16, wd * 0.5, x - 0.36, y + back + 0.08, z, 0, 0, 0.22);
+      this.m.pill(pp, 0.52, 0.14, wd, x, y + 0.06, z, 0, 0, -0.08);
+      this.m.pill(pp, 0.14, back, wd * 0.92, x - 0.27, y + back / 2 + 0.05, z, 0, 0, 0.22);
+      if (!this.burnt) {
+        this.m.pill(pp, 0.1, 0.16, wd * 0.5, x - 0.36, y + back + 0.08, z, 0, 0, 0.22, { seg: [6, 3] });
+        // the seams: along the cushion and down the back, laid on their tops (the cushion turns -0.08 about z, the back leans 0.22)
+        const ca = Math.cos(0.22), sa = Math.sin(0.22), cx = x - 0.27, cy = y + back / 2 + 0.05, h = back * 0.28;
+        this.m.strip(C.seam, [x - 0.2, y + 0.133 + 0.016, z], [x + 0.22, y + 0.133 - 0.016, z], 0.009, [0, 1, 0]);
+        this.m.strip(C.seam, [cx + sa * h + ca * 0.072, cy - ca * h + sa * 0.072, z], [cx - sa * h + ca * 0.072, cy + ca * h + sa * 0.072, z], 0.009, [ca, sa, 0]);
+        this.part('seat seam');
+      }
       this.part('seat');
     }
   }
@@ -553,7 +634,7 @@ export class Car {
 
   // ------------------------------------------------------------------ finish
   /**
-   * The model: {geometry, glass, proxy, triangles, wheelTris, mirrorTris, parts, fit}. fit is the farthest _fit had to press a
+   * The model: {geometry, glass, proxy, triangles, wheelTris, mirrorTris, cabinTris, parts, fit}. cabinTris is what addCabin built (interior.js). fit is the farthest _fit had to press a
    * vertex of the body or the glass back, metres (0: the builders laid everything inside the plan). geometry is the body, then the
    * door mirrors (mirrorTris of its triangles), then the wheels (wheelTris): the order the ground plan test and the
    * wheels' golden numbers rely on.
@@ -573,7 +654,7 @@ export class Car {
     geometry.computeBoundingBox();
     const proxy = this._proxyGeometry(sag);
     // the wheels are the tail of the geometry: wheelTris of its triangles
-    return { geometry, glass, proxy, triangles: out.triangles + this.g.triangles, wheelTris: this.w.triangles, mirrorTris: this.mir.triangles, parts: this.parts.slice(), fit };
+    return { geometry, glass, proxy, triangles: out.triangles + this.g.triangles, wheelTris: this.w.triangles, mirrorTris: this.mir.triangles, cabinTris: this.cabinTris || 0, parts: this.parts.slice(), fit };
   }
 
   /**

@@ -36,7 +36,7 @@ export const CYBER = {
     c.end(C.amber, 1, hw * 0.78, hw * 0.92, 0.36, 0.44, { out: 0.008 });
     for (const z of [hw * 0.18, hw * 0.4]) c.end(C.grille, 1, z - 0.03, z + 0.03, 0.6, 0.66, { out: 0.008 });
     c.end(C.matte, 1, -hw * 0.95, hw * 0.95, 0.3, 0.36, { both: false });
-    c.end(C.tail, -1, hw * 0.75, hw * 0.92, 0.55, 0.85);
+    c.lampEnd(C.tail, -1, hw * 0.75, hw * 0.92, 0.55, 0.85);
     c.end(C.clear, -1, -hw * 0.75, hw * 0.75, 1.15, 1.95, { both: false });
     c.end(C.matte, -1, -hw * 0.95, hw * 0.95, 0.3, 0.38, { both: false });
     c.seams([cowl - 0.08, xF - 1.95, xF - 3.15], 0.3, 1.04);
@@ -77,7 +77,7 @@ export const CYBER = {
     }
     c.end(C.amber, 1, hw * 0.8, hw * 0.93, 0.44, 0.52, { out: 0.008 });
     c.end(C.matte, 1, -hw * 0.95, hw * 0.95, 0.4, 0.46, { both: false });
-    c.end(C.tail, -1, -hw * 0.85, hw * 0.85, 1.25, 1.28, { both: false });
+    c.lampEnd(C.tail, -1, -hw * 0.85, hw * 0.85, 1.25, 1.28, { both: false });
     c.end(C.glass, -1, -hw * 0.8, hw * 0.8, 1.45, 2.75, { both: false });
     c.end(C.matte, -1, -hw * 0.95, hw * 0.95, 0.42, 0.52, { both: false });
     c.mirrors(cowl - 0.15, 1.45, { len: 0.36, h: 0.2, paint: C.trim, d: 0.06, up: 0.1 });
@@ -106,7 +106,7 @@ export const CYBER = {
     });
     // light bars across the nose and the tail
     c.end(C.head, 1, -hw * 0.9, hw * 0.9, 0.715, 0.73, { both: false, inset: -0.02 });
-    c.end(C.tail, -1, -hw * 0.9, hw * 0.9, 0.925, 0.94, { both: false, inset: 0.015 });
+    c.lampEnd(C.tail, -1, -hw * 0.9, hw * 0.9, 0.925, 0.94, { both: false, inset: 0.015 });
     c.end(C.matte, 1, -hw * 0.9, hw * 0.9, 0.3, 0.42, { both: false });
     c.end(C.matte, -1, -hw * 0.9, hw * 0.9, 0.3, 0.42, { both: false });
     // black cladding along the sill
@@ -141,7 +141,7 @@ export const CYBER = {
     });
     // the light bars right across the nose and the tail, the black cladding of the arches
     c.end(C.head, 1, -hw * 0.94, hw * 0.94, 1.085, 1.1, { both: false, inset: -0.03 });
-    c.end(C.tail, -1, -hw * 0.94, hw * 0.94, 1.18, 1.2, { both: false, inset: 0.04 });
+    c.lampEnd(C.tail, -1, -hw * 0.94, hw * 0.94, 1.18, 1.2, { both: false, inset: 0.04 });
     c.end(C.matte, 1, -hw * 0.95, hw * 0.95, 0.44, 0.62, { both: false });
     c.end(C.matte, -1, -hw * 0.95, hw * 0.95, 0.48, 0.66, { both: false });
     for (const a of [xa, xb]) c.side(C.matte, a - R - 0.17, a + R + 0.17, (x) => Math.max(0.38, c.archY(x)), (x) => Math.max(0.47, c.archY(x) + 0.09), { out: 0.008, nx: 12 });

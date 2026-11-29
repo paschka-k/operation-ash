@@ -15,6 +15,7 @@ export class Mesher {
   constructor() {
     this.pos = []; this.nor = []; this.col = []; this.surf = [];
     this.matrix = null; this.flip = false;
+    this.shade = null;       // (x, y, z) -> a factor on the colour of the vertex there (in the frame of this mesher): the occlusion by corners
   }
 
   /** Run fn with every vertex it adds moved by m (after any transform already in force). */
@@ -35,16 +36,18 @@ export class Mesher {
     this.pos.push(_v.x, _v.y, _v.z);
     this.nor.push(_n.x, _n.y, _n.z);
     const lin = paint.lin || (paint.lin = new THREE.Color(paint.color));
+    const at = this.col.length;
     if (paint.mottle) {
       // soot with patches of grey ash and rust, by place on the body
       const a = vnoise(_v.x * 2.3 + 11, _v.y * 2.3, _v.z * 2.3), b = vnoise(_v.x * 4.1, _v.y * 4.1 + 7, _v.z * 4.1);
       _c1.copy(_c4).lerp(_c2, clamp((a - 0.5) * 2.6, 0, 0.8)).lerp(_c3, clamp((b - 0.6) * 3, 0, 0.7));
-      _c1.multiplyScalar(0.8 + 0.4 * vnoise(_v.x * 9, _v.y * 9, _v.z * 9));
+      _c1.multiplyScalar(0.88 + 0.24 * vnoise(_v.x * 9, _v.y * 9, _v.z * 9));   // a narrow range: the soot of the palette is the floor of the light
       this.col.push(_c1.r, _c1.g, _c1.b);
     } else if (paint.brushed) {
       const k = 0.94 + 0.1 * vnoise(_v.x * 1.7, _v.y * 6, _v.z * 1.7);
       this.col.push(lin.r * k, lin.g * k, lin.b * k);
     } else this.col.push(lin.r, lin.g, lin.b);
+    if (this.shade) { const k = this.shade(_v.x, _v.y, _v.z); this.col[at] *= k; this.col[at + 1] *= k; this.col[at + 2] *= k; }
     this.surf.push(paint.metal ?? 0, paint.rough ?? 0.8, paint.glow ?? 0);
   }
 
@@ -66,12 +69,13 @@ export class Mesher {
   quad(a, b, c, d, paint) { this.tri(a, b, c, paint); this.tri(a, c, d, paint); }
 
   /** A three.js geometry, placed by m, in one paint. shape(x, y, z) may move each vertex (local space). */
-  geo(g, paint, m = null, shape = null) {
+  geo(g, paint, m = null, shape = null, skip = null) {
     const gg = g.index ? g.toNonIndexed() : g;
     if (!gg.attributes.normal) gg.computeVertexNormals();
     const P = gg.attributes.position, N = gg.attributes.normal;
     const run = () => {
       for (let i = 0; i + 2 < P.count; i += 3) {
+        if (skip && skip.has(i / 3)) continue;
         const pts = [], ns = [];
         for (let k = 0; k < 3; k++) {
           let p = [P.getX(i + k), P.getY(i + k), P.getZ(i + k)];
@@ -85,9 +89,40 @@ export class Mesher {
     g.dispose(); if (gg !== g) gg.dispose();
   }
 
-  /** A box (sizes along x, y, z) centred at (x, y, z), turned by (rx, ry, rz). */
-  box(paint, sx, sy, sz, x, y, z, rx = 0, ry = 0, rz = 0) {
-    this.geo(new THREE.BoxGeometry(sx, sy, sz), paint, place(x, y, z, rx, ry, rz));
+  /**
+   * A box (sizes along x, y, z) centred at (x, y, z), turned by (rx, ry, rz). o.seg: [nx, ny, nz] cuts of its faces (a panel that takes
+   * a shade by corners needs vertices there); o.skip: faces left out, of 'px', 'nx', 'py', 'ny', 'pz', 'nz' (a bottom nobody sees).
+   */
+  box(paint, sx, sy, sz, x, y, z, rx = 0, ry = 0, rz = 0, o = null) {
+    const seg = (o && o.seg) || [1, 1, 1], g = new THREE.BoxGeometry(sx, sy, sz, seg[0], seg[1], seg[2]);
+    let skip = null;
+    if (o && o.skip) {
+      skip = new Set();
+      const order = ['px', 'nx', 'py', 'ny', 'pz', 'nz'];
+      for (const name of o.skip) { const grp = g.groups[order.indexOf(name)]; for (let t = grp.start / 3; t < (grp.start + grp.count) / 3; t++) skip.add(t); }
+    }
+    this.geo(g, paint, place(x, y, z, rx, ry, rz), null, skip);
+  }
+
+  /**
+   * A cushion: a box with rounded edges, as a superellipsoid (a sphere whose points are pushed out towards the corners of its box by the
+   * power e: 1 is the sphere, a small number is the box). o.seg: [round, rings] of the sphere, o.e. Few triangles: (round * rings * 2 - 2 * round).
+   */
+  pill(paint, sx, sy, sz, x, y, z, rx = 0, ry = 0, rz = 0, o = {}) {
+    const [w, h] = o.seg || [8, 4], e = o.e ?? 0.45, g = new THREE.SphereGeometry(1, w, h), P = g.attributes.position;
+    const f = (c, size) => Math.sign(c) * Math.pow(Math.abs(c), e) * size / 2;
+    for (let i = 0; i < P.count; i++) P.setXYZ(i, f(P.getX(i), sx), f(P.getY(i), sy), f(P.getZ(i), sz));
+    g.computeVertexNormals();
+    this.geo(g, paint, place(x, y, z, rx, ry, rz));
+  }
+
+  /** A flat strip from point a to point b, `width` wide, facing n (a seam laid on a cushion): two triangles. */
+  strip(paint, a, b, width, n) {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], s = [d[1] * n[2] - d[2] * n[1], d[2] * n[0] - d[0] * n[2], d[0] * n[1] - d[1] * n[0]], l = Math.hypot(...s) || 1, k = width / 2 / l;
+    const w = [s[0] * k, s[1] * k, s[2] * k];
+    const A = [a[0] - w[0], a[1] - w[1], a[2] - w[2]], B = [b[0] - w[0], b[1] - w[1], b[2] - w[2]], C = [b[0] + w[0], b[1] + w[1], b[2] + w[2]], D = [a[0] + w[0], a[1] + w[1], a[2] + w[2]];
+    const t = [(B[1] - A[1]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[1] - A[1]), (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]), (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0])];
+    if (t[0] * n[0] + t[1] * n[1] + t[2] * n[2] >= 0) this.quad(A, B, C, D, paint); else this.quad(A, D, C, B, paint);
   }
 
   /** A cylinder of radius r (r2 at the far end) and length len along 'x', 'y' or 'z', centred at (x, y, z). */

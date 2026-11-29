@@ -48,7 +48,7 @@ export const TESLA = {
     c.side(C.lamp, xF - 0.42, xF - 0.04, (x) => c.crest(x) - 0.085, (x) => c.crest(x) - 0.012);
     c.side(C.head, xF - 0.36, xF - 0.08, (x) => c.crest(x) - 0.07, (x) => c.crest(x) - 0.026, { out: 0.007 });
     c.side(C.tail, -xF + 0.03, -xF + 0.4, (x) => c.crest(x) - 0.075, (x) => c.crest(x) - 0.01, { out: 0.006 });
-    c.end(C.tail, -1, hw * 0.42, hw * 0.74, 0.83, 0.89);
+    c.lampEnd(C.tail, -1, hw * 0.42, hw * 0.74, 0.83, 0.89);
     c.end(C.grille, 1, -hw * 0.42, hw * 0.42, 0.37, 0.43, { both: false });
     c.end(C.matte, -1, -hw * 0.62, hw * 0.62, 0.36, 0.46, { both: false });
     c.seams([cowl - 0.05, xF - 2.8, xF - 3.8], G + 0.12, B - 0.02);
@@ -89,7 +89,7 @@ export const TESLA = {
     c.side(C.lamp, xF - 0.46, xF - 0.04, (x) => c.crest(x) - 0.08, (x) => c.crest(x) - 0.012);
     c.side(C.head, xF - 0.42, xF - 0.1, (x) => c.crest(x) - 0.066, (x) => c.crest(x) - 0.026, { out: 0.007 });
     c.side(C.tail, -xF + 0.03, -xF + 0.45, (x) => c.crest(x) - 0.075, (x) => c.crest(x) - 0.01, { out: 0.006 });
-    c.end(C.tail, -1, hw * 0.48, hw * 0.76, 0.77, 0.83);
+    c.lampEnd(C.tail, -1, hw * 0.48, hw * 0.76, 0.77, 0.83);
     c.end(C.grille, 1, -hw * 0.5, hw * 0.5, 0.33, 0.4, { both: false });
     c.end(C.matte, -1, -hw * 0.64, hw * 0.64, 0.4, 0.5, { both: false });
     c.top(C.trim, deck - 0.1, deck - 0.02, -hw * 0.72, hw * 0.72, { out: 0.012 });      // the lip of the liftback
@@ -130,7 +130,7 @@ export const TESLA = {
     c.side(C.lamp, xF - 0.45, xF - 0.05, (x) => 0.69 + (xF - x) * 0.13, (x) => 0.75 + (xF - x) * 0.12);
     c.side(C.head, xF - 0.4, xF - 0.1, (x) => 0.705 + (xF - x) * 0.13, (x) => 0.72 + (xF - x) * 0.12, { out: 0.007 });
     c.side(C.tail, -xF + 0.03, -xF + 0.42, 1.0, 1.07, { out: 0.006 });
-    c.end(C.tail, -1, hw * 0.45, hw * 0.75, 1.0, 1.05);
+    c.lampEnd(C.tail, -1, hw * 0.45, hw * 0.75, 1.0, 1.05);
     c.end(C.grille, 1, -hw * 0.5, hw * 0.5, 0.42, 0.5, { both: false });
     c.end(C.matte, -1, -hw * 0.66, hw * 0.66, 0.45, 0.58, { both: false });
     c.top(C.trim, deck - 0.1, deck - 0.02, -hw * 0.72, hw * 0.72, { out: 0.012 });   // the spoiler lip of the tailgate
@@ -176,7 +176,7 @@ export const TESLA = {
     c.side(C.head, xF - 0.24, xF - 0.06, 0.53, 0.56, { out: 0.008 });
     c.end(C.grille, 1, -hw * 0.5, hw * 0.5, 0.42, 0.49, { both: false });
     // the tail: one light bar across, wrapping into the sides
-    c.end(C.tail, -1, -hw * 0.82, hw * 0.82, 1.0, 1.025, { both: false });
+    c.lampEnd(C.tail, -1, -hw * 0.82, hw * 0.82, 1.0, 1.025, { both: false });
     c.side(C.tail, -xF + 0.03, -xF + 0.34, 1.0, 1.05, { out: 0.006 });
     c.end(C.matte, -1, -hw * 0.66, hw * 0.66, 0.44, 0.56, { both: false });
     c.top(C.trim, deck - 0.1, deck - 0.02, -hw * 0.72, hw * 0.72, { out: 0.012 });

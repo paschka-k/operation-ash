@@ -33,7 +33,7 @@ export const SPORT = {
     // the cockpit: dash, seats, wheel, a hoop behind each seat (a tarpaulin rests on the hoops)
     c.tarpTop = (x) => (x > open[0] - 0.25 && x < open[1] + 0.1 ? 1.12 : 0);
     c.m.box(c.p(C.tub), 0.3, 0.26, hw * 1.7, open[1] - 0.05, 0.66, 0);
-    c.seats(xF - 2.45, [-0.34, 0.34], 0.2, C.seat, { back: 0.55, w: 0.46 });
+    c.seats(xF - 2.45, [-0.34, 0.34], 0.2, C.seatTan, { back: 0.55, w: 0.46 });
     c.steering(open[1] - 0.15, 0.78, 0.34);
     c.m.box(c.p(C.tub), 0.12, 0.3, hw * 1.7, open[0] + 0.05, 0.72, 0);
     for (const z of [-0.34, 0.34]) {
@@ -79,7 +79,7 @@ export const SPORT = {
     c.side(C.lamp, xF - 0.3, xF - 0.04, (x) => c.crest(x) - 0.09, (x) => c.crest(x) - 0.012);
     c.side(C.head, xF - 0.28, xF - 0.08, (x) => c.crest(x) - 0.075, (x) => c.crest(x) - 0.026, { out: 0.007 });
     c.side(C.tail, -xF + 0.02, -xF + 0.38, (x) => c.crest(x) - 0.06, (x) => c.crest(x) - 0.008, { out: 0.006 });
-    c.end(C.tail, -1, hw * 0.3, hw * 0.75, 0.79, 0.82);
+    c.lampEnd(C.tail, -1, hw * 0.3, hw * 0.75, 0.79, 0.82);
     c.end(C.grille, 1, -hw * 0.5, hw * 0.5, 0.24, 0.32, { both: false });
     c.end(C.matte, -1, -hw * 0.7, hw * 0.7, 0.24, 0.4, { both: false });
     c.side(C.matte, xF - 3.25, xF - 2.95, 0.4, 0.62, { out: -0.015 });
@@ -123,7 +123,7 @@ export const SPORT = {
       });
     }
     // a light bar across the tail, the diffuser with four nozzles, the spoiler up
-    c.end(C.tail, -1, -hw * 0.92, hw * 0.92, 0.8, 0.82, { both: false, inset: 0.02 });
+    c.lampEnd(C.tail, -1, -hw * 0.92, hw * 0.92, 0.8, 0.82, { both: false, inset: 0.02 });
     c.end(C.matte, -1, -hw * 0.85, hw * 0.85, 0.18, 0.42, { both: false });
     for (let i = 0; i < 4; i++) {
       const z = (i - 1.5) * 0.24;
@@ -181,7 +181,14 @@ export const SPORT = {
       inner: (x) => x > open[0] && x < open[1],
     });
     // the open back: tanks and the motor under the cage
-    for (const z of [-0.32, 0.32]) c.m.cyl(c.p(C.tank), 0.11, 0.55, -1.75, 1.0, z, 'z', 12);
+    // each tank has a filler cap on its top and two straps round it
+    for (const z of [-0.32, 0.32]) {
+      c.m.cyl(c.p(C.tank), 0.11, 0.55, -1.75, 1.0, z, 'z', 12);
+      if (c.burnt) continue;                 // a burnt out tank has lost its cap and its straps
+      c.m.cyl(c.p(C.steel), 0.034, 0.03, -1.75, 1.114, z, 'y', 8);
+      for (const dz of [-0.17, 0.17]) c.m.cyl(c.p(C.steel), 0.117, 0.03, -1.75, 1.0, z + dz, 'z', 12);
+      c.part('tank cap'); c.part('tank strap', 2);
+    }
     c.m.box(c.p(C.frame), 0.45, 0.22, 0.5, -2.05, 0.98, 0);
     // red seats, a black cage behind them, the wing on its struts (a tarpaulin rests on the cage)
     c.tarpTop = (x) => (x > -1.9 && x < 0.1 ? 1.18 : 0);
@@ -202,7 +209,7 @@ export const SPORT = {
     for (const z of [-hw, hw - 0.02]) c.m.box(c.p(C.trim), 0.62, 0.22, 0.02, wx, 1.17, z);
     // the diffuser: tall black fins under the tail, the lamps in thin strips
     for (let i = 0; i < 7; i++) c.m.plate(c.p(C.trim), [[-xF + 0.004, 0.06], [-xF + 0.5, 0.06], [-xF + 0.5, 0.3], [-xF + 0.004, 0.66]], (i - 3) * 0.24 - 0.007, (i - 3) * 0.24 + 0.007);
-    c.end(C.tail, -1, -hw * 0.55, hw * 0.55, 0.8, 0.815, { both: false });
+    c.lampEnd(C.tail, -1, -hw * 0.55, hw * 0.55, 0.8, 0.815, { both: false });
     c.end(C.head, 1, -hw * 0.66, hw * 0.66, 0.295, 0.31, { both: false });
     c.end(C.matte, 1, -hw * 0.76, hw * 0.76, 0.25, 0.285, { both: false });
     // the splitter under the nose

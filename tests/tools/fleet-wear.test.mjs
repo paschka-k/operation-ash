@@ -227,6 +227,7 @@ test('windows: the windows of a wreck are knocked out or left as dark, opaque, c
     // the shards: the triangles whose two last vertices were swapped, turned to face out. Each must face the way its normal does,
     // away from the middle of the car
     let shards = 0, inward = 0;
+    const lumas = [];
     const P = c.m.pos, N = c.m.nor, K = c.m.col, S = c.m.surf;
     for (let t = 0; t < P.length / 9; t++) {
       const o = t * 9;
@@ -241,10 +242,14 @@ test('windows: the windows of a wreck are knocked out or left as dark, opaque, c
       assert.equal(S[o + 2], 0, id + ': a shard gives no light');
       const luma = lumaOf(K[o], K[o + 1], K[o + 2]);
       assert.ok(luma < 0.12, id + ': a shard is dark and sooty: ' + luma.toFixed(3));
+      lumas.push(luma);
       for (const p of [C.glass, C.clear]) assert.ok(!(S[o] === p.metal && S[o + 1] === p.rough), id + ': a shard is not painted with the paint of a pane');
     }
     assert.ok(shards >= out.kept * 1.8 && shards <= out.kept * 2.5, `${id}: about two triangles a kept cell: ${shards} for ${out.kept}`);
     assert.equal(inward, 0, id + ': no shard faces into the cabin');
+    // calm: the brightness of the shards stays within a quarter either side of their mean (it was 0.7 to 2.4 times the base, a cracked one twice that)
+    const mean = lumas.reduce((t, x) => t + x, 0) / lumas.length;
+    assert.ok(Math.max(...lumas) <= mean * 1.25 && Math.min(...lumas) >= mean * 0.75, `${id}: the shards run from ${Math.min(...lumas).toFixed(4)} to ${Math.max(...lumas).toFixed(4)}, the mean ${mean.toFixed(4)}: over +-25 %`);
   }
 });
 
@@ -286,7 +291,8 @@ test('bloom: the threshold is one pair of numbers (core/fleet BLOOM_THRESHOLD) t
   assert.equal(LAMPS.bloom, undefined, 'the lamp block does not keep a copy');
   // the render layer does not reach into world/fleet for it, and does not spell the numbers itself
   const pipeline = fs.readFileSync(new URL('../../src/render/pipeline.js', import.meta.url), 'utf8');
-  assert.ok(!/world\/fleet/.test(pipeline), 'render does not import the fleet');
+  // an import is what is looked for: a comment may name the fleet's files (the renderer's safe step says which hook of fleetGlass it swaps)
+  assert.ok(!/(from|import\()\s*['"][^'"]*world\/fleet/.test(pipeline), 'render does not import the fleet');
   assert.ok(!/\? 1\.2 : 3\.0|UnrealBloomPass\([^;]*, 3\.0\)/.test(pipeline), 'no threshold of its own in pipeline.js');
 });
 
@@ -345,4 +351,46 @@ test('buildVehicle: the wheels of a placed vehicle are the wheels of the model, 
     for (const name of ['color', 'surf']) for (let j = first * 3; j < arr(a, name).length; j++) if (arr(a, name)[j] !== arr(m.geometry, name)[j]) assert.fail(state + ': a wheel vertex was worn');
     for (let j = first * 3; j < arr(a, 'position').length; j++) if (Math.abs(arr(a, 'position')[j] - arr(m.geometry, 'position')[j]) > 1e-6) assert.fail(state + ': a wheel moved');
   }
+});
+
+// ------------------------------------------------------------------------------------------------ the roof of a wreck
+/** The nearest face that looks at a ray going down from above, as {t, i}: the distance and the index of the triangle (i * 9 in the position array), or null. */
+function downHit(g, x, z) {
+  const P = g.attributes.position.array, o = [x, 6, z], d = [0, -1, 0];
+  let best = null;
+  for (let i = 0; i + 8 < P.length; i += 9) {
+    const e1 = [P[i + 3] - P[i], P[i + 4] - P[i + 1], P[i + 5] - P[i + 2]], e2 = [P[i + 6] - P[i], P[i + 7] - P[i + 1], P[i + 8] - P[i + 2]];
+    const p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+    const det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+    if (det < 1e-12) continue;                                   // a face that looks away from the ray
+    const s = [o[0] - P[i], o[1] - P[i + 1], o[2] - P[i + 2]], u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) / det;
+    if (u < 0 || u > 1) continue;
+    const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
+    if (v < 0 || u + v > 1) continue;
+    const t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
+    if (t > 0 && (!best || t < best.t)) best = { t, i: i / 3, y: o[1] - t };
+  }
+  return best;
+}
+
+test('roof: the glass roof of a wreck is sooty metal, not a hole: a ray from above meets a dark, rough surface of the burnt paint at the height of the glass', () => {
+  let tried = 0;
+  for (const id of ['roadster17', 'roadster26', 'model3', 'modelS', 'modelY']) {
+    // the roof is where the body builder puts it (zones: from roofR to roofF, glass), the glass of the whole model says how high it was
+    const z = carOf(id).def.zones, whole_ = modelOf(id), wreck = modelOf(id, 'burnt'), hw = vehicleOf(id).width / 2;
+    assert.ok(z.roof === undefined || z.roof === 'glass', id + ' has a glass roof');
+    const x0 = z.roofR + 0.04, x1 = z.roofF - 0.04;
+    assert.ok(x1 - x0 > 0.2, `${id}: a roof of ${(x1 - x0).toFixed(2)} m`);
+    const K = wreck.geometry.attributes.color.array, S = wreck.geometry.attributes.surf.array;
+    for (let k = 0; k < 4; k++) for (const zz of [0, hw * 0.25, -hw * 0.25]) {
+      const x = x0 + ((x1 - x0) * k) / 3, g = downHit(whole_.glass, x, zz), h = downHit(wreck.geometry, x, zz);
+      assert.ok(g, `${id}: the glass of the whole model is under a ray at (${x.toFixed(2)}, ${zz.toFixed(2)})`);
+      assert.ok(h, `${id}: a ray at (${x.toFixed(2)}, ${zz.toFixed(2)}) falls through the roof of the wreck`);
+      assert.ok(Math.abs(h.y - g.y) < 0.08, `${id}: the ray at (${x.toFixed(2)}, ${zz.toFixed(2)}) meets a surface at ${h.y.toFixed(2)}, the glass was at ${g.y.toFixed(2)}`);
+      const l = lumaOf(K[h.i * 3], K[h.i * 3 + 1], K[h.i * 3 + 2]);
+      assert.ok(l > 0.015 && l < 0.12 && S[h.i * 3 + 1] >= 0.5 && S[h.i * 3 + 2] === 0, `${id}: the roof is sooty metal: luma ${l.toFixed(3)}, roughness ${S[h.i * 3 + 1]}`);
+      tried++;
+    }
+  }
+  assert.equal(tried, 60);
 });

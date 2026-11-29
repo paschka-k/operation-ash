@@ -34,14 +34,17 @@ function bodyTris(out, withMirrors = true) {
   const n = out.geometry.attributes.position.count - out.wheelTris * 3;
   return trisOf(out.geometry, 0, withMirrors ? n : n - out.mirrorTris * 3);
 }
-/** Moller-Trumbore, front faces only (the fleet draws FrontSide): the distance to the nearest front-facing hit, or Infinity. */
+/**
+ * Moller-Trumbore, front faces only (the fleet draws FrontSide): the distance to the nearest front-facing hit, or Infinity. (Wave 18: it took the
+ * faces that look away from the ray until now, and a ray into a car found the underside of its floor; the cabin tests pass the same on both.)
+ */
 function rayHit(list, o, d, minT = 0) {
   let best = Infinity;
   for (const t of list) {
     const e1 = [t[3] - t[0], t[4] - t[1], t[5] - t[2]], e2 = [t[6] - t[0], t[7] - t[1], t[8] - t[2]];
     const p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
     const det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
-    if (det > -1e-12) continue;                              // back face, or edge on
+    if (det < 1e-12) continue;
     const s = [o[0] - t[0], o[1] - t[1], o[2] - t[2]], u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) / det;
     if (u < 0 || u > 1) continue;
     const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]];
@@ -484,10 +487,10 @@ test('footprint: the builders lay the body inside footprintOf themselves: Car._f
 });
 
 // An assumption, not a number from a datasheet: how far a door mirror may stand out of the width of its body (footprintOf, mirrors
-// not counted). The cars' stand out 2 to 20 cm as built (the widest, the Model X and the Cybertruck, 19.8 cm), the arms of the bus and
-// the tractor 34 and 24 cm; the limits are a few centimetres over those, so a mirror that slipped sideways or grew would show.
-const MIRROR_OUT = 0.25, MIRROR_OUT_BIG = 0.40;
-test('footprint: the mirrors are the only thing of a whole model that leaves its width, by at most 0.25 m (0.40 m on the bus and the tractor: assumed), at the height of the doors', () => {
+// not counted). Wave 17 let them stand out 2 to 34 cm; wave 18 folds them against the door: the collider of a place is cut from the
+// width of the body, so a mirror that stood out of it was outside every box, and a bullet and a body went through it. 8 cm at most.
+const MIRROR_OUT = 0.08, MIRROR_OUT_BIG = 0.08;
+test('footprint: the mirrors are the only thing of a whole model that leaves its width, by at most 0.08 m on all thirteen (folded against the door), at the height of the doors', () => {
   for (const v of FLEET) {
     const out = whole(v.id), f = footprintOf(v.id), m = bodyTris(out).slice(bodyTris(out, false).length);
     assert.equal(m.length, out.mirrorTris, v.id + ': the mirrors are the tail of the body');
@@ -520,4 +523,109 @@ test('the source of the fleet has no brand names in its strings (a plain scan of
     const src = fs.readFileSync(f, 'utf8');
     for (const m of src.replace(/(from|import\()\s*'[^']*'/g, '').matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)) assert.ok(!/tesla|tsla|logo|emblem|number ?plate|licen[cs]e/i.test(m[2]), f + ': a string with a brand or a plate: ' + m[2]);
   }
+});
+
+// ------------------------------------------------------------------------------------------------ wave 18, task 03: no holes, no hidden shells
+/** The triangles a ray from above can meet: the body with its mirrors, the wheels, and the glass. */
+const everything = (out) => [...trisOf(out.geometry), ...(out.glass ? trisOf(out.glass) : [])];
+/**
+ * A grid of 44 x 16 cells over the ground plan of a model: [x, z] of the middle of each. Across, the cells cover the middle 92 % of the width:
+ * a wreck sits on its rims a little lopsided (Car.finish leans it by 0.8 %), so its outermost centimetres are not where the whole car's are.
+ */
+function gridOf(v, nx = 44, nz = 16) {
+  const cells = [];
+  for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) cells.push([-v.length / 2 + (v.length * (i + 0.5)) / nx, -0.46 * v.width + (0.92 * v.width * (k + 0.5)) / nz]);
+  return cells;
+}
+const fallsThrough = (list, x, z) => rayHit(list, [x, 6, z], [0, -1, 0]) === Infinity;
+
+test('top view: a wreck has no holes to the ground: of the 704 cells of its plan that its whole self covers, at most 10 let a ray through (the cabin has a floor, a glass roof is sooty metal)', () => {
+  const bad = [];
+  for (const v of FLEET) {
+    const covered = everything(whole(v.id)), wreck = everything(burnt(v.id)), cells = gridOf(v);
+    assert.equal(cells.length, 704);
+    let open = 0;
+    for (const [x, z] of cells) if (!fallsThrough(covered, x, z) && fallsThrough(wreck, x, z)) open++;
+    if (open > 10) bad.push(`${v.id}: ${open} of 704 cells fall to the ground`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('top view: the open roadster08 and cyberroadster have no hole beside the windscreen: the strips of the side next to its glass are a pillar', () => {
+  for (const id of OPEN) {
+    const v = vehicleOf(id), out = whole(id), list = everything(out);
+    // the zone of the windscreen: where the glass faces forward and up
+    const xs = trisOf(out.glass).filter((t) => { const n = normalOf(t); return n[0] > 0.15 && n[1] > 0.25; }).flatMap((t) => [t[0], t[3], t[6]]);
+    const x0 = Math.min(...xs) + 0.03, x1 = Math.max(...xs) - 0.03, hz = (v.width / 2) * 0.9;
+    assert.ok(x1 - x0 > 0.3, id + ': the windscreen has a length: ' + (x1 - x0).toFixed(2));
+    let tried = 0;
+    const holes = [];
+    for (let x = x0; x <= x1; x += 0.05) for (let z = -hz; z <= hz; z += 0.05) { tried++; if (fallsThrough(list, x, z)) holes.push(x.toFixed(2) + ',' + z.toFixed(2)); }
+    assert.ok(tried > 100);
+    assert.deepEqual(holes.slice(0, 5), [], `${id}: ${holes.length} of ${tried} rays fall to the ground in the zone of the windscreen`);
+  }
+});
+
+// The body of a wreck before wave 18, without the wheels and the mirrors, in triangles: the inner shell behind every cell of the skin was
+// 38 to 44 % of it. Now only what a looker sees through a knocked-out window is built: the shards, a floor, the far wall.
+const WRECK_BODY_WAS = { semi: 2652, roadster08: 4580, roadster17: 4312, roadster26: 5210, model3: 4696, modelS: 4716, modelX: 4960, modelY: 4572, badger: 3980, cyberbus: 4192, cyber3: 4424, cyberroadster: 4696, cybertruck: 4680 };
+const wreckBody = (id) => { const w = burnt(id); return w.geometry.attributes.position.count / 3 - w.wheelTris - w.mirrorTris; };
+test('budget: the inner shell of a wreck is built only behind the holes of the windows: a burnt Model 3 has at most 3000 triangles of body, the others 30 % fewer than before', () => {
+  assert.ok(wreckBody('model3') <= 3000, 'Model 3: ' + wreckBody('model3'));
+  const bad = [];
+  for (const v of FLEET) if (wreckBody(v.id) > Math.floor(WRECK_BODY_WAS[v.id] * 0.7)) bad.push(`${v.id}: ${wreckBody(v.id)} triangles, the limit ${Math.floor(WRECK_BODY_WAS[v.id] * 0.7)}`);
+  assert.deepEqual(bad, []);
+});
+
+test('budget: the underside of a whole car is not built (nobody sees it): no downward facing triangle in the paint of the underbody', () => {
+  for (const v of FLEET) {
+    const out = whole(v.id), S = out.geometry.attributes.surf.array, n = out.geometry.attributes.position.count - out.wheelTris * 3;
+    let down = 0;
+    for (let i = 0; i + 2 < n; i += 3) {
+      if (Math.abs(S[i * 3] - C.under.metal) > 1e-6 || Math.abs(S[i * 3 + 1] - C.under.rough) > 1e-6) continue;
+      const t = Array.from(out.geometry.attributes.position.array.subarray(i * 3, i * 3 + 9)), nn = normalOf(t);
+      const area = Math.hypot((t[4] - t[1]) * (t[8] - t[2]) - (t[5] - t[2]) * (t[7] - t[1]), (t[5] - t[2]) * (t[6] - t[0]) - (t[3] - t[0]) * (t[8] - t[2]), (t[3] - t[0]) * (t[7] - t[1]) - (t[4] - t[1]) * (t[6] - t[0])) / 2;
+      if (nn[1] < -0.8 && area > 0.008) down++;          // a cell of the skin (about 0.03 m2), not the facet of a nozzle
+    }
+    assert.equal(down, 0, `${v.id}: ${down} triangles of the underside are built`);
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ the cabin, wave 18
+// The triangles of the cabin (interior.js) of each closed model in wave 17. The wave adds seams and a rounded edge to the seats, a
+// dashboard with a hood and gauges, vents, a rear-view mirror and pedals, and no more than 500 to any of them.
+const CABIN_WAS = { semi: 212, roadster17: 238, roadster26: 238, model3: 238, modelS: 236, modelX: 360, modelY: 276, badger: 284, cyberbus: 928, cyber3: 210, cybertruck: 208 };
+test('cabin: seats with seams, a dashboard with a hood and gauges, vents, a rear-view mirror and pedals, for at most 500 triangles over wave 17 on any model', () => {
+  for (const id of CLOSED) {
+    const out = whole(id), parts = out.parts;
+    assert.equal(typeof out.cabinTris, 'number', id + ': the model reports the triangles of its cabin');
+    assert.ok(out.cabinTris <= CABIN_WAS[id] + 500, `${id}: the cabin has ${out.cabinTris} triangles, wave 17 had ${CABIN_WAS[id]}: over +500`);
+    assert.ok(count(parts, 'seat seam') >= 2 && count(parts, 'seat seam') >= count(parts, 'seat') / 2, id + ': the seats have seams: ' + count(parts, 'seat seam') + ' for ' + count(parts, 'seat'));
+    assert.ok(parts.includes('dash hood'), id + ': a hood over the instruments');
+    assert.ok(count(parts, 'gauge') >= 2, id + ': instruments under it: ' + count(parts, 'gauge'));
+    assert.ok(parts.includes('vent'), id + ': air vents');
+    assert.ok(parts.includes('rear-view mirror'), id + ': a rear-view mirror');
+    assert.equal(count(parts, 'pedal'), 3, id + ': three pedals');
+  }
+});
+
+test('cabin: the open cars have seats with seams too (a seam on each), and the tan seats of the roadster08 are lighter than the floor of its pit', () => {
+  for (const id of OPEN) {
+    const parts = whole(id).parts;
+    assert.equal(count(parts, 'seat'), 2, id + ': two seats');
+    assert.equal(count(parts, 'seat seam'), 2, id + ': a seam on each: ' + count(parts, 'seat seam'));
+  }
+  // the pit gets the light of the sky only: the seats and the floor have to be told apart by their colour
+  const out = whole('roadster08'), K = out.geometry.attributes.color.array, P = out.geometry.attributes.position.array, N = out.geometry.attributes.normal.array;
+  const luma = (i) => 0.2126729 * K[i * 3] + 0.7151522 * K[i * 3 + 1] + 0.072175 * K[i * 3 + 2];
+  const n = out.geometry.attributes.position.count - out.wheelTris * 3, v = vehicleOf('roadster08'), xc = v.length / 2 - 2.4;
+  const seat = [], floor = [];
+  for (let i = 0; i < n; i++) {
+    if (Math.abs(P[i * 3] - xc) > 0.35 || Math.abs(P[i * 3 + 2]) > 0.6) continue;
+    if (N[i * 3 + 1] > 0.9 && P[i * 3 + 1] > 0.15 && P[i * 3 + 1] < 0.3) floor.push(luma(i));
+    else if (N[i * 3 + 1] > 0.5 && P[i * 3 + 1] > 0.3 && P[i * 3 + 1] < 0.55) seat.push(luma(i));
+  }
+  assert.ok(floor.length > 6 && seat.length > 6, `the floor and the seats are found: ${floor.length}, ${seat.length}`);
+  const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
+  assert.ok(mean(seat) > mean(floor) * 1.3, `the seats (${mean(seat).toFixed(3)}) are lighter than the floor (${mean(floor).toFixed(3)})`);
 });
