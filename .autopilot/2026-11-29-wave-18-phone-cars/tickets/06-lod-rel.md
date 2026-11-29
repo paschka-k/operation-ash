@@ -2,7 +2,7 @@
 
 **Требования:** R05, R11i, R12i, G01
 **Зависит от:** 02, 04, 05
-**Зона:** `src/world/fleet/` · `src/world/level.js` · `src/main.js` · `src/render/pipeline.js` · `src/config.js` · `src/core/fleet.js` · `tools/fleet-stats.mjs` · `tests/core/fleet.test.mjs` · `tests/tools/fleet-body.test.mjs` · `tests/tools/fleet-golden.test.mjs` · `tests/tools/fleet-budget.test.mjs` · `tests/tools/golden/` · `src/core/releases.js` · `CHANGELOG.md` · `RELEASE_NOTES.md` · `README.md` · `package.json` · `package-lock.json` · `tests/core/releases.test.mjs`
+**Зона:** `src/world/fleet/` · `src/world/level.js` · `src/main.js` · `src/render/pipeline.js` · `src/config.js` · `src/core/fleet.js` · `tools/fleet-stats.mjs` · `tests/core/fleet.test.mjs` · `tests/tools/fleet-body.test.mjs` · `tests/tools/fleet-golden.test.mjs` · `tests/tools/fleet-budget.test.mjs` · `tests/tools/golden/` · `src/core/releases.js` · `CHANGELOG.md` · `RELEASE_NOTES.md` · `README.md` · `package.json` · `package-lock.json` · `tests/core/releases.test.mjs` · `.gitattributes`
 **Волна:** 3
 **Ревью:** нет
 **Модель:** сильная
@@ -32,4 +32,5 @@
 - [ ] Включена деталь по расстоянию на телефоне в эмуляции (`?touch`, `low`): переключение работает, вид вблизи не хуже 1.7.0 (снимок до и после ближней машины на `block` в `shots/`)
 - [ ] `src/core/releases.js`: запись `1.8.0` (дата — день сборки, `commit: null`, заголовок, `notes`, `changes`, `known` на русском и английском), у `1.7.0` `commit: '54f472b'`; в `notes` только подтверждённое разделами «Построено таском» (касания, безопасный режим и `?debug`, раскладка коротких окон, магазин и инвентарь на телефоне, запуск на Windows, надписи, машины: свет, дыры, салон, тормоза, зеркала, пули в крышу, разбитые, деталь по расстоянию); в `known` честно: чёрный кадр на S21 FE не проверен на железе, у `wrecked` нет открытых дверей, безопасный режим проверен только на исправной видеокарте, звук и телефон проверены эмуляцией; `npm run notes` породил `CHANGELOG.md` и `RELEASE_NOTES.md` (`node tools/notes.mjs --check` зелёный); `package.json` и `package-lock.json` — 1.8.0; тест выпуска: текст не называет марок и моделей, числа парка в тексте совпадают с `fleet-budget.test.mjs`
 - [ ] `README.md`: раздел о машинах и абзац «Play on a phone» обновлены (устаревшее «This was checked only…» и «The inventory (I) cannot be opened…» заменены тем, что построено таском 01)
+- [ ] В `.gitattributes` строка `*.cmd text eol=crlf`; `play-windows.cmd` в рабочем дереве с CRLF, тест `launch.test.mjs` (проверка «чистый ASCII») зелёный и с CRLF (после `git add --renormalize play-windows.cmd` содержимое в индексе не меняется)
 - [ ] `npm test`, `npm run test:tools` и `npm run fleet` зелёные
