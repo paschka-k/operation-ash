@@ -8,18 +8,24 @@
 // the only things it runs are the browser exe it found and PowerShell Get-CimInstance for the card list.
 // The window closing ends the launcher. Without Chrome and Edge it says so in one line and opens the
 // default browser (the graphics card then is the browser's own choice); Ctrl+C ends it.
-// Options: --dry (print what would run, start nothing), --port N. Env: OPERATION_ASH_HOME (folder for profile and launcher.json).
+// The game folder is the one this file lives in (its parent), not the folder the command was typed in: started by its full
+// path from any folder (C:\Users\<name> say) it finds the game, while `npm run play` there fails with ENOENT (npm looks for
+// package.json in the current folder and above). Without node_modules/three (nothing installed yet) it serves the built
+// dist/game.html at the same address; without that file too it says what to do.
+// Options: --dry (print what would run, start nothing), --port N, --no-window (serve and print the address, open nothing:
+// for your own browser and for the tests). Env: OPERATION_ASH_HOME (folder for profile and launcher.json).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createGameServer } from './serve-lib.mjs';
-import { browserArgs, gpuOptions, effectiveChoice, originAllowed, hostAllowed, findBrowser } from './launch-lib.mjs';
+import { browserArgs, gpuOptions, effectiveChoice, originAllowed, hostAllowed, findBrowser, entryFor } from './launch-lib.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
 const dry = argv.includes('--dry');
+const noWindow = argv.includes('--no-window');
 const portArg = argv.indexOf('--port') >= 0 ? Number(argv[argv.indexOf('--port') + 1]) : 0;
 const FIRST_PORT = 5180;
 const PORT_TRIES = 20;
@@ -30,6 +36,10 @@ const profile = path.join(home, 'browser');
 const configFile = path.join(home, 'launcher.json');
 
 const say = (s) => console.log('[ash] ' + s);
+
+const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } };
+const builtPage = path.join(root, 'dist', 'game.html');
+const entry = entryFor({ hasThree: isFile(path.join(root, 'node_modules', 'three', 'package.json')), hasDist: isFile(builtPage) });
 
 function readConfig() {
   try { return JSON.parse(fs.readFileSync(configFile, 'utf8')) || {}; } catch (e) { return {}; }
@@ -71,17 +81,23 @@ function openDefaultBrowser(url) {
   try { spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true, windowsHide: true }).unref(); } catch (e) { /* the address is printed */ }
 }
 
-const names = await controllerNames();
+const names = noWindow ? [] : await controllerNames();
 const options = gpuOptions(names);
 const found = findBrowser(process.env, (p) => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } });
 let choice = effectiveChoice(readConfig().choice, options);
 
 if (dry) {
   console.log(JSON.stringify({
-    browser: found, choice, gpus: options, home,
+    root, entry, browser: found, choice, gpus: options, home,
     args: found ? browserArgs({ choice, profile, url: `http://127.0.0.1:${FIRST_PORT}/` }) : null,
   }, null, 2));
   process.exit(0);
+}
+
+if (entry === 'none') {
+  say('в папке ' + root + ' нет ни node_modules\\three, ни dist\\game.html: нечего показывать.');
+  say('Откройте PowerShell в этой папке и выполните: npm install (хватит npm install --omit=dev); потом запустите игру снова.');
+  process.exit(1);
 }
 
 // ---- the window
@@ -136,6 +152,14 @@ function readBody(req) {
 
 let port = 0;
 const server = createGameServer(root, (req, res, u) => {
+  if (entry === 'dist' && req.method === 'GET' && (u.pathname === '/' || u.pathname === '/index.html')) {
+    fs.readFile(builtPage, (err, page) => {
+      if (err) { res.writeHead(404); res.end('Not found'); return; }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end(page);
+    });
+    return true;
+  }
   if (!u.pathname.startsWith('/launcher/')) return false;
   if (!hostAllowed(req.headers.host, port)) { json(res, 403, { error: 'host' }); return true; }
   if (u.pathname === '/launcher/info' && req.method === 'GET') {
@@ -179,8 +203,11 @@ process.on('SIGTERM', () => { if (child) killTree(child); shutdown(); });
 try { port = await listen(server); } catch (e) { say('сервер не запустился: ' + e.message); process.exit(1); }
 url = `http://127.0.0.1:${port}/`;
 say('игра: ' + url);
+if (entry === 'dist') say('нет node_modules\\three: показываю собранный dist\\game.html. Для игры из исходников выполните npm install в папке игры.');
 if (options.length) say('видеокарты: ' + options.map((o) => `${o.name} [${o.id}]`).join(', ') + '; выбрано: ' + choice);
-if (found) {
+if (noWindow) {
+  say('без окна: откройте этот адрес в браузере (Ctrl+C — выход).');
+} else if (found) {
   say('окно: ' + found.name + (choice === 'high' ? ', быстрая видеокарта' : ''));
   openWindow();
 } else {

@@ -82,3 +82,13 @@ export function findBrowser(env, exists) {
   }
   return null;
 }
+
+/**
+ * What the launcher serves at the address it opens, from two facts about the game folder: is three.js installed
+ * (node_modules/three) and is the built single file there (dist/game.html). 'game' is the game from its sources;
+ * 'dist' is the built file, for a folder where nothing was installed yet; 'none' is nothing to serve.
+ */
+export function entryFor({ hasThree, hasDist } = {}) {
+  if (hasThree) return 'game';
+  return hasDist ? 'dist' : 'none';
+}

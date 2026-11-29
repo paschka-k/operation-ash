@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { makeBox, raycast } from '../core/collision.js';
 import { buildVehicle } from './fleet.js';
 import { colliderOf } from '../core/fleet.js';
+import { fitFontPx, freeSpan, fitSheet } from '../core/signs.js';
 
 const TAU = Math.PI * 2;
 
@@ -54,12 +55,26 @@ function stripeTexture(c1, c2) {
   }, true);
 }
 
+/**
+ * Sets the font of `g` to the largest size up to `maxPx` at which `text` fits `field` px, measured by the canvas
+ * itself (the fonts of a phone are not those of a PC), and returns the size. `weight` is 'bold ' or ''.
+ */
+function fitLine(g, text, weight, field, maxPx, minPx = 8) {
+  const REF = 100;
+  g.font = weight + REF + 'px sans-serif';
+  const px = fitFontPx(Number(g.measureText(text).width) / REF, field, maxPx, minPx);
+  g.font = weight + px + 'px sans-serif';
+  return px;
+}
+/** Room kept free of letters at both ends of a line, px. */
+const INK_PAD = 8;
+
 function posterTexture(kind) {
   return canvasTexture(128, 192, (g, w, h) => {
     if (kind === 0) {
       g.fillStyle = '#c9b88a'; g.fillRect(0, 0, w, h);
       g.fillStyle = '#9b2a22'; g.fillRect(0, 0, w, 54);
-      g.fillStyle = '#f0e6c8'; g.font = 'bold 24px sans-serif'; g.textAlign = 'center';
+      g.fillStyle = '#f0e6c8'; fitLine(g, 'ДЕРЖИСЬ', 'bold ', w - 2 * INK_PAD, 24); g.textAlign = 'center';
       g.fillText('ДЕРЖИСЬ', w / 2, 36);
       g.fillStyle = '#2b2b2b'; g.beginPath(); g.arc(w / 2, 108, 30, 0, TAU); g.fill();
       g.fillStyle = '#c9b88a'; g.fillRect(w / 2 - 6, 90, 12, 30);
@@ -67,15 +82,15 @@ function posterTexture(kind) {
       const gr = g.createLinearGradient(0, 0, 0, h);
       gr.addColorStop(0, '#2c5f8a'); gr.addColorStop(1, '#d58a3a');
       g.fillStyle = gr; g.fillRect(0, 0, w, h);
-      g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = 'bold 22px sans-serif'; g.textAlign = 'center';
+      g.fillStyle = 'rgba(255,255,255,0.85)'; fitLine(g, 'ЛИМОНАД', 'bold ', w - 2 * INK_PAD, 22); g.textAlign = 'center';
       g.fillText('ЛИМОНАД', w / 2, 40);
       g.fillStyle = '#ffd24a'; g.beginPath(); g.arc(w / 2, 112, 34, 0, TAU); g.fill();
     } else {
       g.fillStyle = '#e8e4d8'; g.fillRect(0, 0, w, h);
-      g.fillStyle = '#222'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center';
+      g.fillStyle = '#222'; fitLine(g, 'ИЩЕТ', 'bold ', w - 2 * INK_PAD, 26); g.textAlign = 'center';
       g.fillText('ИЩЕТ', w / 2, 36);
       g.fillStyle = '#555'; g.fillRect(24, 52, w - 48, 84);
-      g.fillStyle = '#222'; g.font = '14px sans-serif'; g.fillText('ВОЗНАГРАЖДЕНИЕ', w / 2, 160);
+      g.fillStyle = '#222'; fitLine(g, 'ВОЗНАГРАЖДЕНИЕ', '', w - 2 * INK_PAD, 14); g.fillText('ВОЗНАГРАЖДЕНИЕ', w / 2, 160);
     }
     // age: stains and tears
     g.fillStyle = 'rgba(40,30,20,0.18)';
@@ -88,7 +103,7 @@ function posterTexture(kind) {
 function stencilTexture(text, color = '#f0e8d0') {
   return canvasTexture(256, 96, (g, w, h) => {
     g.clearRect(0, 0, w, h);
-    g.fillStyle = color; g.font = 'bold 38px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = color; fitLine(g, text, 'bold ', w - 2 * INK_PAD, 38); g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(text, w / 2, h / 2);
     g.globalCompositeOperation = 'destination-out';
     for (let i = 0; i < 160; i++) { g.fillStyle = 'rgba(0,0,0,' + Math.random() * 0.8 + ')'; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 4, 1 + Math.random() * 2); }
@@ -311,6 +326,47 @@ export function addBigProps(w) {
   }
 }
 
+// --------------------------------------------------------------- sheets on walls
+/** The sheets hung at eye level: size (m), height of the middle, and the narrowest that is still worth drawing. */
+const SHEETS = {
+  stencil: { width: 1.9, height: 0.72, y: 1.45, least: 0.9 },
+  poster: { width: 0.6, height: 0.9, y: 1.55, least: 0.4 },
+};
+const SPAN_STEP = 0.1;     // m between the points of the wall that are looked at along a sheet
+const SPAN_ROWS = 0.2;     // m between the heights looked at on a sheet
+const SPAN_TILT = 0.05;    // m the heights go beyond the sheet: it is hung a little crooked
+const FACE_TOL = 0.01;     // m: a face this far from the one at the middle is another surface (a door, a window, a pilaster)
+
+/**
+ * The free stretch of wall round a point: `hit` is the face World.mountOnWall found at the middle, seen from the
+ * side `nx, nz` points to; the stretch is how far, along the wall each way up to `half` m, the same flat face is there
+ * at every height of `ys` (an opening, a window, a corner or a thing standing in front end it). Returns the
+ * freeSpan {from, to} in metres along (nz, -nx), the sheet's own x axis, or null where the middle itself is not wall.
+ */
+export function wallSpan(w, hit, nx, nz, ys, half, step = SPAN_STEP) {
+  const tx = nz, tz = -nx;
+  const onFace = (t) => ys.every((y) => {
+    const m = w.mountOnWall(hit.x + tx * t, y, hit.z + tz * t, nx, nz);
+    return m !== null && m.nx === nx && m.nz === nz && Math.abs((m.x - hit.x) * nx + (m.z - hit.z) * nz) <= FACE_TOL;
+  });
+  return freeSpan(onFace, half, step);
+}
+
+/**
+ * Hangs a sheet of `kind` (SHEETS) on the wall face `hit` as wide as the wall allows: full size where there is room, the
+ * same picture smaller where the wall is short, none where there is not enough of it. Returns whether it was drawn.
+ */
+function hangSheet(w, hit, nx, nz, kind, mat, tilt) {
+  const lo = kind.y - kind.height / 2 - SPAN_TILT, hi = kind.y + kind.height / 2 + SPAN_TILT;
+  const rows = Math.max(1, Math.ceil((hi - lo) / SPAN_ROWS));
+  const ys = Array.from({ length: rows + 1 }, (_, i) => lo + ((hi - lo) * i) / rows);
+  const fit = fitSheet(wallSpan(w, hit, nx, nz, ys, kind.width / 2 + 0.05), kind.width, kind.least);
+  if (!fit) return false;
+  const tx = nz, tz = -nx, scale = fit.width / kind.width;
+  w.quad(mat, hit.x + tx * fit.shift + nx * 0.014, kind.y, hit.z + tz * fit.shift + nz * 0.014, fit.width, kind.height * scale, Math.atan2(nx, nz), 0, tilt);
+  return true;
+}
+
 // --------------------------------------------------------------- details
 export function addDetails(w) {
   const m = w.m, dm = decorMaterials(w), rng = w.rng;
@@ -395,10 +451,12 @@ export function addDetails(w) {
     if (!hit) continue;
     // not on top of a window: make sure the wall is also there at the top of the poster
     if (!w.mountOnWall(px, 2.2, pz, nx, nz) || !w.mountOnWall(px, 0.9, pz, nx, nz)) continue;
-    const yaw = Math.atan2(nx, nz);
-    if (posters % 3 === 2) w.quad(dm.stencils[Math.floor(rng() * 3)], hit.x + nx * 0.014, 1.45, hit.z + nz * 0.014, 1.9, 0.72, yaw, 0, (rng() - 0.5) * 0.08);
-    else w.quad(dm.posters[Math.floor(rng() * 3)], hit.x + nx * 0.014, 1.55, hit.z + nz * 0.014, 0.6, 0.9, yaw, 0, (rng() - 0.5) * 0.1);
+    // which sheet and how crooked cost their two rng() calls whether the sheet is drawn or not: the calls of world.rng
+    // are the map's (the block spends 30057), so the wall decides only after them, and a skipped sheet still counts
+    const stencil = posters % 3 === 2;
+    const pick = Math.floor(rng() * 3), tilt = (rng() - 0.5) * (stencil ? 0.08 : 0.1);
     posters++;
+    hangSheet(w, hit, nx, nz, stencil ? SHEETS.stencil : SHEETS.poster, (stencil ? dm.stencils : dm.posters)[pick], tilt);
   }
 
   // big billboard on the south face of the north-east office (the block's own building; no random numbers)

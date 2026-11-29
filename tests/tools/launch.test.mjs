@@ -1,6 +1,17 @@
-// Tool tests: the pure helpers of the launcher (tools/launch-lib.mjs). Window, server and PowerShell are not tested here.
+// Tool tests: the pure helpers of the launcher (tools/launch-lib.mjs), and since wave 18 how it is started on Windows:
+// the README block "First run on Windows", play-windows.cmd run on a copy in a folder of its own (nothing is installed:
+// the question is answered N, and the answer Y goes to an npm stand-in) and tools/play.mjs started from another folder
+// with --no-window (the server only). The browser window and PowerShell are not tested here.
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { test, assert } from '../harness.mjs';
-import { browserArgs, gpuOptions, originAllowed, findBrowser, effectiveChoice } from '../../tools/launch-lib.mjs';
+import { browserArgs, gpuOptions, originAllowed, findBrowser, effectiveChoice, entryFor } from '../../tools/launch-lib.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 // ---- browserArgs
 test('browserArgs: app window, own profile, no first-run noise', () => {
@@ -89,4 +100,188 @@ test('findBrowser: Chrome in the user folder, and an environment with no Program
   const user = 'C:\\Users\\p\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe';
   assert.deepEqual(findBrowser(WIN, (p) => p === user), { name: 'chrome', path: user });
   assert.equal(findBrowser({}, () => true), null, 'no variables, no guesses');
+});
+
+// ---- entryFor: what play.mjs serves at the address it opens
+
+test('entryFor: the game itself where three.js is installed, else the built single file, else nothing', () => {
+  assert.equal(entryFor({ hasThree: true, hasDist: true }), 'game');
+  assert.equal(entryFor({ hasThree: true, hasDist: false }), 'game', 'the built file is not needed when the game runs from source');
+  assert.equal(entryFor({ hasThree: false, hasDist: true }), 'dist');
+  assert.equal(entryFor({ hasThree: false, hasDist: false }), 'none');
+});
+
+test('entryFor: missing facts are no facts', () => {
+  assert.equal(entryFor({}), 'none');
+  assert.equal(entryFor(), 'none');
+  assert.equal(entryFor({ hasDist: true }), 'dist');
+});
+
+// ---- README: the block for the first run on Windows
+
+/** The README block under the heading that holds `title`: its text, what stands before it and the rest after it. */
+function readmeBlock(title) {
+  const text = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
+  const heading = new RegExp('^(#+) [^\\n]*' + title + '[^\\n]*\\n', 'm').exec(text);
+  assert.ok(heading, 'README has a heading with "' + title + '"');
+  const lineStart = heading.index, level = heading[1].length;
+  const rest = text.slice(lineStart + heading[0].length);
+  const next = new RegExp('^#{1,' + level + '} ', 'm').exec(rest);
+  return { block: next ? rest.slice(0, next.index) : rest, before: text.slice(0, lineStart), after: next ? rest.slice(next.index) : '' };
+}
+
+test('README: "First run on Windows / Первый запуск на Windows" follows the Play list and names every step, in both languages', () => {
+  const { block, before, after } = readmeBlock('First run on Windows');
+  assert.ok(before.includes('## Play') && !before.includes('### Play on a phone'), 'the block comes after the Play list and before the phone section');
+  assert.ok(after.startsWith('### Play on a phone'), 'the phone section follows the block');
+  assert.equal(readmeBlock('Первый запуск на Windows').block, block, 'the Russian title is on the same heading');
+  // what to install, where to open the console, the commands: the same in both languages
+  for (const need of ['Node.js', 'LTS', 'Chrome', 'Edge', 'PowerShell', 'npm install', 'npm run play', 'ENOENT', 'package.json',
+    'C:\\Users\\', 'cd "', 'npm --prefix "', 'node "', 'tools\\play.mjs', 'play-windows.cmd', 'dist/game.html']) {
+    assert.ok(block.includes(need), 'the block names ' + need);
+  }
+  const lines = block.split('\n');
+  const russian = lines.filter((l) => /[А-Яа-я]{4,}/.test(l)), english = lines.filter((l) => /\b(the|you|then|once)\b/i.test(l) && !/[А-Яа-я]/.test(l));
+  assert.ok(russian.length >= 6, 'Russian lines: ' + russian.length);
+  assert.ok(english.length >= 5, 'English lines: ' + english.length);
+  assert.ok(russian.some((l) => l.includes('ENOENT')) && english.some((l) => l.includes('ENOENT')), 'the ENOENT explanation is in both languages');
+  assert.ok(block.includes('Поставить пакеты сейчас? (Y/N)'), 'the question play-windows.cmd asks, as the player will see it');
+});
+
+// ---- play-windows.cmd on a copy in a folder of its own (Windows only: it is a cmd.exe script)
+
+const onWindows = process.platform === 'win32';
+const CMD = path.join(ROOT, 'play-windows.cmd');
+const ASK = 'Поставить пакеты сейчас? (Y/N)';
+
+/** A fresh folder whose name has spaces and brackets; fn(dir), then the folder is removed. */
+function inTempFolder(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ash first run (test) '));
+  try { return fn(dir); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+/** Runs a copy of play-windows.cmd in `dir` (line ends as asked) and answers `answer` to its question; what it printed. */
+function runCmd(dir, answer, { crlf = false, env = process.env } = {}) {
+  const src = fs.readFileSync(CMD, 'utf8').replace(/\r\n/g, '\n');
+  fs.writeFileSync(path.join(dir, 'play-windows.cmd'), crlf ? src.replace(/\n/g, '\r\n') : src);
+  const r = spawnSync('cmd.exe', ['/d', '/c', path.join(dir, 'play-windows.cmd')], { cwd: dir, input: answer + '\r\n', timeout: 60000, env });
+  return r.stdout.toString('utf8') + r.stderr.toString('utf8');
+}
+
+test('play-windows.cmd is plain ASCII: cmd.exe misreads a batch file with other bytes and Unix line ends', () => {
+  const bytes = [...fs.readFileSync(CMD)];
+  const bad = bytes.findIndex((b) => b > 126 || (b < 32 && b !== 10 && b !== 13 && b !== 9));
+  assert.equal(bad, -1, 'a byte outside ASCII at ' + bad);
+});
+
+for (const [name, crlf] of [['Unix', false], ['Windows', true]]) {
+  test(`play-windows.cmd (${name} line ends): without packages it names the folder, asks, and on N installs nothing and offers dist\\game.html`, () => {
+    if (!onWindows) return;
+    inTempFolder((dir) => {
+      const out = runCmd(dir, 'N', { crlf });
+      assert.ok(out.includes(dir), 'it names the folder it runs in, ' + dir + ': ' + JSON.stringify(out));
+      assert.ok(out.includes(ASK), 'it asks: ' + JSON.stringify(out));
+      assert.ok(out.includes('dist\\game.html'), 'it offers the built file');
+      assert.ok(!out.includes('npm'), 'it ran no npm: ' + out);
+      assert.deepEqual(fs.readdirSync(dir), ['play-windows.cmd'], 'nothing was installed or written');
+    });
+  });
+}
+
+test('play-windows.cmd: on Y it runs npm install --omit=dev, and only then starts the launcher', () => {
+  if (!onWindows) return;
+  inTempFolder((dir) => {
+    // an npm of our own first on the PATH: it writes down how it was called and installs nothing
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'npm.cmd'), '@echo off\r\necho %*> "%CD%\\npm-called.txt"\r\n');
+    const env = { ...process.env };
+    const key = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH';
+    env[key] = bin + path.delimiter + env[key];
+    const out = runCmd(dir, 'Y', { env });
+    assert.equal(fs.readFileSync(path.join(dir, 'npm-called.txt'), 'utf8').trim(), 'install --omit=dev');
+    assert.ok(out.includes('play.mjs'), 'the launcher is started after the install (it is not in this folder, so node says so): ' + out);
+    assert.ok(!fs.existsSync(path.join(dir, 'node_modules')), 'the stand-in installed nothing');
+  });
+});
+
+test('play-windows.cmd: with the packages in place it asks nothing and starts the launcher', () => {
+  if (!onWindows) return;
+  inTempFolder((dir) => {
+    fs.mkdirSync(path.join(dir, 'node_modules', 'three'), { recursive: true });
+    const out = runCmd(dir, 'N');
+    assert.ok(!out.includes(ASK) && !out.includes('npm'), 'no question: ' + out);
+    assert.ok(out.includes('play.mjs'), 'node was told to start tools\\play.mjs: ' + out);
+  });
+});
+
+// ---- tools/play.mjs started from another folder (--no-window: the server only)
+
+const freePort = () => new Promise((resolve, reject) => {
+  const s = net.createServer();
+  s.once('error', reject);
+  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+});
+
+/** Starts `node <script> --no-window --port N` in `cwd`: {url, log(), stop()} once it has said where it serves. */
+async function startLauncher(script, cwd) {
+  const port = await freePort();
+  const home = path.join(os.tmpdir(), 'ash-launcher-test');
+  const child = spawn(process.execPath, [script, '--no-window', '--port', String(port)], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, OPERATION_ASH_HOME: home } });
+  let log = '';
+  child.stdout.on('data', (d) => { log += d; });
+  child.stderr.on('data', (d) => { log += d; });
+  const url = `http://127.0.0.1:${port}/`;
+  const started = Date.now();
+  while (!log.includes(url)) {
+    if (child.exitCode !== null || Date.now() - started > 15000) { child.kill(); throw new Error('the launcher did not start: ' + log); }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return { url, log: () => log, stop: () => new Promise((r) => { child.once('exit', r); child.kill(); }) };
+}
+
+/** A game folder with only the launcher's own files in it: no node_modules, and a built page when `page` is given. */
+function bareGameFolder(dir, page) {
+  for (const f of ['tools/play.mjs', 'tools/serve-lib.mjs', 'tools/launch-lib.mjs', 'src/core/gpu.js']) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, f), path.join(dir, f));
+  }
+  if (page) { fs.mkdirSync(path.join(dir, 'dist')); fs.writeFileSync(path.join(dir, 'dist', 'game.html'), page); }
+}
+
+test('play.mjs: started by its full path from another folder it finds the game, not the folder it was started in', async () => {
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'ash elsewhere '));
+  const run = await startLauncher(path.join(ROOT, 'tools', 'play.mjs'), elsewhere);
+  try {
+    const res = await fetch(run.url);
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), 'the page of the game folder');
+    const info = await (await fetch(run.url + 'launcher/info')).json();
+    assert.equal(info.launcher, true, 'the launcher answers its own routes');
+  } finally { await run.stop(); fs.rmSync(elsewhere, { recursive: true, force: true }); }
+});
+
+test('play.mjs: without node_modules\\three it serves dist/game.html at the same address', async () => {
+  const game = fs.mkdtempSync(path.join(os.tmpdir(), 'ash bare game '));
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'ash elsewhere '));
+  bareGameFolder(game, '<!doctype html><title>BUILT-GAME-PAGE</title>');
+  const run = await startLauncher(path.join(game, 'tools', 'play.mjs'), elsewhere);
+  try {
+    const res = await fetch(run.url);
+    assert.equal(res.status, 200);
+    assert.ok((res.headers.get('content-type') || '').startsWith('text/html'));
+    assert.ok((await res.text()).includes('BUILT-GAME-PAGE'), 'the built page at /');
+    assert.equal((await fetch(run.url + 'launcher/info')).status, 200, 'the page can still ask the launcher');
+    assert.ok(/dist/.test(run.log()), 'it says it serves the built file: ' + run.log());
+  } finally { await run.stop(); fs.rmSync(game, { recursive: true, force: true }); fs.rmSync(elsewhere, { recursive: true, force: true }); }
+});
+
+test('play.mjs: without node_modules\\three and without dist/game.html it says what to do and stops', () => {
+  const game = fs.mkdtempSync(path.join(os.tmpdir(), 'ash bare game '));
+  try {
+    bareGameFolder(game, null);
+    const r = spawnSync(process.execPath, [path.join(game, 'tools', 'play.mjs'), '--no-window', '--port', '5999'], { cwd: os.tmpdir(), timeout: 15000, encoding: 'utf8' });
+    assert.equal(r.status, 1);
+    assert.ok(r.stdout.includes('npm install'), r.stdout);
+    assert.ok(r.stdout.includes(game), 'it names the folder: ' + r.stdout);
+  } finally { fs.rmSync(game, { recursive: true, force: true }); }
 });

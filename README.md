@@ -16,9 +16,36 @@ A first-person shooter in the style of Call of Duty, fought over ten maps: a rui
 
 - Open the link above, or
 - Double-click `dist/game.html` (one file, about 1 MB, everything inside, generated textures), or
-- `npm install` then `npm start` and open http://localhost:5174.
+- `npm install` then `npm start` in the game folder and open http://localhost:5174. On Windows begin with "First run on Windows" below.
 
 Rebuild the single file with `npm run build`.
+
+### First run on Windows / Первый запуск на Windows
+
+**English.** You need [Node.js](https://nodejs.org) (the LTS version) and Chrome or Edge. The game runs from its own folder, the one with `package.json` and `play-windows.cmd` (the game folder below).
+
+1. Open PowerShell in the game folder: open the folder in Explorer, click the address bar, type `powershell` and press Enter. Or, from any PowerShell window, `cd "D:\games\operation-ash"` with your own path.
+2. Once, and then never again: `npm install`. (`npm install --omit=dev` is enough to play; it leaves out the build tool.)
+3. Every time: `npm run play`. A game window opens, and closing it ends the launcher.
+
+If PowerShell was opened in `C:\Users\<name>` (where it starts), `npm run play` ends with `ENOENT ... Could not read package.json`. npm looks for `package.json` in the folder you are in and in the folders above it, and the game is not there. Nothing is wrong with the game: `cd` to the game folder first, or tell npm where it is and run the game from anywhere:
+
+```
+npm --prefix "<game folder>" run play
+node "<game folder>\tools\play.mjs"
+```
+
+Or skip the console: double click `play-windows.cmd` in the game folder. It says which folder it runs in. If the packages are missing it asks "Поставить пакеты сейчас? (Y/N)" (install them now?), runs `npm install --omit=dev` on Y and installs nothing on N. Without Node.js, or without installing anything, double click `dist/game.html` (one file; no launcher, no choice of graphics card). `node "<game folder>\tools\play.mjs"` without the packages serves that same file at the address it opens.
+
+**По-русски.** Нужны Node.js (версия LTS, https://nodejs.org) и Chrome или Edge. Игра запускается из своей папки, где лежат `package.json` и `play-windows.cmd` (дальше «папка игры»).
+
+1. Откройте PowerShell в папке игры: откройте папку в Проводнике, щёлкните адресную строку, введите `powershell` и нажмите Enter. Или из любого окна PowerShell: `cd "D:\games\operation-ash"`, с вашим путём.
+2. Один раз: `npm install` (для игры хватит `npm install --omit=dev`, без инструмента сборки).
+3. Каждый раз: `npm run play`. Откроется окно игры; закроете его, и лаунчер завершится.
+
+Если PowerShell открыт в `C:\Users\<имя>` (он стартует там), `npm run play` кончится ошибкой `ENOENT ... Could not read package.json`: npm ищет `package.json` в текущей папке и выше, а игры там нет. С игрой всё в порядке: перейдите в папку игры (`cd "<папка игры>"`) или скажите npm, где она, и запускайте откуда угодно (те же две команды, `npm --prefix "<папка игры>" run play` и `node "<папка игры>\tools\play.mjs"`).
+
+Можно обойтись без консоли: двойной щелчок по `play-windows.cmd` в папке игры. Он пишет, в какой папке запущен; если пакетов нет, спрашивает «Поставить пакеты сейчас? (Y/N)», по Y ставит их (`npm install --omit=dev`), по N ничего не ставит. Без Node.js или без установки: двойной щелчок по `dist/game.html` (один файл, без лаунчера и выбора видеокарты). `node "<папка игры>\tools\play.mjs"` без пакетов отдаёт этот же файл по тому же адресу.
 
 ### Play on a phone
 
@@ -36,14 +63,14 @@ This was checked only with emulated touches in a desktop browser, at the sizes o
 
 A web page cannot choose the graphics card: the browser does, and on a laptop with built-in and discrete graphics it often takes the built-in one. The launcher gets around this without touching Windows or your browser settings:
 
-- `npm run play`, or a double click on `play-windows.cmd` (Node.js and one `npm install` needed). It serves the game on 127.0.0.1 (first free port from 5180) and opens it in Chrome, otherwise Edge, as a window without browser panels. Closing the window ends the launcher. Without Chrome and Edge it says so in one line and opens your default browser.
+- `npm run play` in the game folder, or a double click on `play-windows.cmd` (Node.js and one `npm install` needed; see "First run on Windows" above). It serves the game on 127.0.0.1 (first free port from 5180) and opens it in Chrome, otherwise Edge, as a window without browser panels. Closing the window ends the launcher. Without Chrome and Edge it says so in one line and opens your default browser.
 - The window uses its own profile in `%LOCALAPPDATA%\OperationAsh\browser`; your everyday browser, its profile and flags, the registry and Windows settings are not touched. Nothing is downloaded.
 - In Settings, "Play on graphics card" lists the cards of your system (names from Windows). Pick another one: the window restarts on it and opens in the main menu. Change it in the main menu or on pause; on pause the current fight is lost. The choice is kept in `%LOCALAPPDATA%\OperationAsh\launcher.json`.
 - In an ordinary tab (the site, `dist/game.html`, `npm start`) the line "Graphics card" shows what the game draws on and says that the browser chooses; the choice appears only under the launcher.
 
 Technically the fast card is the browser key `--force_high_performance_gpu`; the default is no key.
 
-Лаунчер (по-русски): `npm run play` или двойной щелчок по `play-windows.cmd` открывает игру отдельным окном; в «Настройках» пункт «Играть на видеокарте» перезапускает окно на выбранной видеокарте. Настройки Windows и браузера не нужны.
+Лаунчер (по-русски): `npm run play` в папке игры или двойной щелчок по `play-windows.cmd` (см. «Первый запуск на Windows» выше) открывает игру отдельным окном; в «Настройках» пункт «Играть на видеокарте» перезапускает окно на выбранной видеокарте. Настройки Windows и браузера не нужны.
 
 ## Controls
 
