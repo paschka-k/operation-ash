@@ -744,6 +744,10 @@ export const TOUCH = {
   // the look finger: radians per pixel at settings.touchSens = 1
   lookRadPerPx: 0.0042, lookPitchMul: 0.85,
   lookSlop: 3,                            // a finger that has not moved this far from where it landed does not turn the view
+  // a finger that lands on one of these buttons holds it AND turns the view once it slides past buttonLookSlop (a thumb
+  // on the fire button shakes more than a free finger, so the slop is wider); only the path beyond the slop counts
+  lookButtons: ['fire'], buttonLookSlop: 12,
+  tapSlop: 10,                            // a finger that lifts farther than this from where it landed made a drag (a scroll), not a tap
   lookMaxStep: 0.4,                       // the most it may turn in one frame (rad); the rest waits a frame
   lookBacklog: 900,                       // pixels of waiting movement kept at most (a stalled frame must not spin the view later)
   // buttons: diameter at scale 1 (the radar and the ammunition block are rectangles, see touchLayout)

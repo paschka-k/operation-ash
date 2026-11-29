@@ -5,6 +5,9 @@
 // an overlay inside the HUD that the 'inventory' action (I) opens and closes during play without
 // pausing. Every clickable thing is a <button class="btn"> so keyboard and gamepad focus reach it.
 //
+// Wave 18: on a touch screen the inventory has a close button and its rows pick a weapon (player/touch.js). The shop on a
+// low window (a phone on its side, up to 400 px) is two columns (styles.css "wave 18").
+//
 // Wave 16: the shop fits the window. The map cards are two rows of five, the weapons and the armour and the
 // grenades are one grid of tiles (an owned weapon shows its slot key and its ammunition on its tile), the free
 // refill is the button in the footer. The sizes are all in styles.css ("wave 16: screens"): em of one font size
@@ -314,7 +317,7 @@ export class Shop {
       ? `${Math.round(p.armor)} / ${p.armorMax} · ${tf('levelShort', { n: p.armorLevel, m: ARMOR.points.length - 1 })}` : t('armorNone');
     const weapons = a.owned.map((id) => {
       const w = a.weapons[id], spec = specOf(a, id), slot = slotKey(id);
-      return `<div class="inv-w${id === a.current ? ' cur' : ''}"><span class="inv-slot">${slot}</span>`
+      return `<div class="inv-w${id === a.current ? ' cur' : ''}" data-slot="${WEAPON_ORDER.indexOf(id) + 1}"><span class="inv-slot">${slot}</span>`
         + `<span class="inv-name">${weaponName(id)}</span><span class="inv-lv">${tf('levelShort', { n: weaponLevel(a, id), m: UPGRADE.maxLevel })}</span>`
         + `<b class="inv-ammo">${w.mag}/${spec.mag} · ${w.reserve}</b></div>`;
     }).join('');
@@ -343,7 +346,10 @@ export class Shop {
 
   renderInventory() {
     const key = esc((this.hud.prompts && this.hud.prompts.inventory) || '');   // the key or the pad button in use
-    const html = `<div class="inv-head"><span>${t('inventory')}</span><small>${tf('invClose', { k: key })}</small></div>` + this.carryHtml(true);
+    // on a touch screen there is no key to name: a button closes it, and a tap on the row of a weapon takes the weapon
+    // (player/touch.js bindOverlays)
+    const close = this.game.touchOn ? `<button class="inv-x" type="button">${t('invCloseTouch')}</button>` : `<small>${tf('invClose', { k: key })}</small>`;
+    const html = `<div class="inv-head"><span>${t('inventory')}</span>${close}</div>` + this.carryHtml(true);
     if (html !== this.invHtml) { this.invHtml = html; this.inv.innerHTML = html; }
   }
 

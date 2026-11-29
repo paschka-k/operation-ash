@@ -30,16 +30,34 @@ export function touchQuery(search) {
 }
 
 /**
- * Should the game play with fingers? The address decides first (?notouch, ?touch), then the setting
- * ('on', 'off'); on 'auto' it is a device whose pointers are coarse or that has touch points, and that has no
- * fine pointer (mouse, trackpad) beside them: a laptop with a touch screen and a mouse stays in the usual mode.
+ * Does the browser say it runs on a phone or a tablet? `nav` is what navigator has: {userAgentData, userAgent,
+ * maxTouchPoints}. The client hints (userAgentData.mobile) or an Android, iPhone, iPod or iPad user agent say yes; so does
+ * an iPad that poses as a Mac (a Macintosh agent with more than one touch point: a real Mac has none). A desktop Chrome
+ * on Windows or a laptop with a touch screen says no, and so does a phone that asked for the desktop site.
  */
-export function touchModeFor({ coarse = false, anyFine = false, maxTouchPoints = 0, query = null, setting = 'auto' } = {}) {
+export function isMobile(nav) {
+  const n = nav || {};
+  if (n.userAgentData && n.userAgentData.mobile === true) return true;
+  const ua = String(n.userAgent || '');
+  if (/Android|iPhone|iPod|iPad/i.test(ua)) return true;
+  return /Macintosh/.test(ua) && (n.maxTouchPoints || 0) > 1;
+}
+
+/**
+ * Should the game play with fingers? The address decides first (?notouch, ?touch), then the setting
+ * ('on', 'off'); on 'auto' a phone or a tablet (`mobile`, see isMobile) that has touch points is touched whatever
+ * pointers it also reports (a mouse plugged into a phone, a desktop mode, makes `anyFine` true); any other device
+ * is when its pointers are coarse or it has touch points, and it has no fine pointer (mouse, trackpad) beside them:
+ * a laptop with a touch screen and a mouse stays in the usual mode. `touchPoints` is navigator.maxTouchPoints.
+ */
+export function touchModeFor({ coarse = false, anyFine = false, mobile = false, touchPoints = 0, maxTouchPoints = 0, query = null, setting = 'auto' } = {}) {
   if (query === 'notouch') return false;
   if (query === 'touch') return true;
   if (setting === 'on') return true;
   if (setting === 'off') return false;
-  return !anyFine && (!!coarse || maxTouchPoints > 0);
+  const points = Math.max(touchPoints || 0, maxTouchPoints || 0);
+  if (mobile && (points > 0 || coarse)) return true;
+  return !anyFine && (!!coarse || points > 0);
 }
 
 /** The quality the game starts on: a touch device begins light until the player picked a quality himself. */
@@ -69,16 +87,19 @@ export function scansFor({ touch, search, setting, chosen }) {
 }
 
 // ------------------------------------------------------------------ buttons
-/** How a button acts: held while the finger is down, a switch, one press on touch, or a tap that counts on release. */
+/**
+ * How a button acts: held while the finger is down, a switch, one press on touch, or a tap that counts on release.
+ * `inventory` is the chip of the slot strip (not a button of touchLayout): one press, like the I key.
+ */
 export const BUTTON_KIND = {
   fire: 'hold', jump: 'hold',
   aim: 'toggle', crouch: 'toggle',
-  reload: 'press', grenade: 'press', prev: 'press', next: 'press',
+  reload: 'press', grenade: 'press', prev: 'press', next: 'press', inventory: 'press',
   pause: 'tap', map: 'tap', weapons: 'tap',
 };
 
 /** The input action (config.js ACTIONS) a button holds or presses. The others are commands of the touch layer. */
-export const TOUCH_ACTIONS = { fire: 'fire', aim: 'aim', jump: 'jump', crouch: 'crouch', reload: 'reload', grenade: 'grenade', map: 'map' };
+export const TOUCH_ACTIONS = { fire: 'fire', aim: 'aim', jump: 'jump', crouch: 'crouch', reload: 'reload', grenade: 'grenade', map: 'map', inventory: 'inventory' };
 
 // -------------------------------------------------------------------- stick
 /**
@@ -123,15 +144,21 @@ export function lookStep(pend, sens) {
 }
 
 // ------------------------------------------------------------------ fingers
-/** The state of every finger on the screen: pointerId -> a role, the buttons held, who is the stick and the look. */
-export function createFingers() {
-  return { by: new Map(), held: new Map(), stickId: null, lookId: null };
+/**
+ * The state of every finger on the screen: pointerId -> a role, the buttons held, who is the stick and the look.
+ * `lookButtons`: ids of buttons whose finger also turns the view when it slides (the game passes TOUCH.lookButtons;
+ * by default none, a button finger is only a button).
+ */
+export function createFingers({ lookButtons = [] } = {}) {
+  return { by: new Map(), held: new Map(), stickId: null, lookId: null, lookButtons: new Set(lookButtons) };
 }
 
 /**
  * A finger lands. `hit` is what hitTest says about the spot. Returns the finger's record
  * ({role: 'button', id} | {role: 'stick', ox, oy, x, y} | {role: 'look', ...}) or null when it is left out:
  * a second finger where the stick or the look already has one does nothing. One role per finger, for good.
+ * A finger on a button of `lookButtons` stays that button (it is held until the finger lifts) and also turns the view
+ * once it slides past TOUCH.buttonLookSlop (its record gets `look: true` and the same px, py as a look finger).
  */
 export function fingerDown(f, id, hit, x, y) {
   const known = f.by.get(id);
@@ -139,6 +166,7 @@ export function fingerDown(f, id, hit, x, y) {
   let rec = null;
   if (hit.kind === 'button') {
     rec = { role: 'button', id: hit.id, x, y, sx: x, sy: y };
+    if (f.lookButtons.has(hit.id)) { rec.look = true; rec.moved = false; rec.px = 0; rec.py = 0; }
     f.held.set(hit.id, (f.held.get(hit.id) || 0) + 1);
   } else if (hit.kind === 'move') {
     if (f.stickId === null) { rec = { role: 'stick', ox: x, oy: y, x, y }; f.stickId = id; }
@@ -154,18 +182,39 @@ export function fingerDown(f, id, hit, x, y) {
 export function fingerMove(f, id, x, y) {
   const rec = f.by.get(id);
   if (!rec) return null;
-  if (rec.role === 'look') {
+  if (rec.role === 'look' || rec.look) {
     if (!rec.moved) {
-      // under the slop a resting finger only jitters; past it, everything since it landed counts
-      if (Math.hypot(x - rec.sx, y - rec.sy) < TOUCH.lookSlop) { rec.x = x; rec.y = y; return rec; }
-      rec.moved = true;
-      rec.px += x - rec.sx; rec.py += y - rec.sy;
+      if (rec.role === 'look') {
+        // under the slop a resting finger only jitters; past it, everything since it landed counts
+        if (Math.hypot(x - rec.sx, y - rec.sy) < TOUCH.lookSlop) { rec.x = x; rec.y = y; return rec; }
+        rec.moved = true;
+        rec.px += x - rec.sx; rec.py += y - rec.sy;
+      } else {
+        // a button finger shakes more: a wider slop, and only the path beyond the point where it left the slop circle
+        // counts (so the view does not jump by the whole slop at once)
+        const S = TOUCH.buttonLookSlop;
+        if (Math.hypot(x - rec.sx, y - rec.sy) < S) { rec.x = x; rec.y = y; return rec; }
+        rec.moved = true;
+        const t = exitFraction(rec.x - rec.sx, rec.y - rec.sy, x - rec.x, y - rec.y, S);
+        rec.px += (1 - t) * (x - rec.x); rec.py += (1 - t) * (y - rec.y);
+      }
     } else {
       rec.px += x - rec.x; rec.py += y - rec.y;
     }
   }
   rec.x = x; rec.y = y;
   return rec;
+}
+
+/**
+ * A step (vx, vy) from a point (px, py) inside the circle of radius r round the origin ends outside it: how far along the
+ * step (0..1) does it cross the circle?
+ */
+function exitFraction(px, py, vx, vy, r) {
+  const a = vx * vx + vy * vy;
+  if (a === 0) return 1;
+  const b = px * vx + py * vy, c = px * px + py * py - r * r;
+  return clamp((-b + Math.sqrt(Math.max(0, b * b - a * c))) / a, 0, 1);
 }
 
 /** A finger leaves. Returns the record it had (its role is over), or null. */
@@ -193,12 +242,23 @@ export function buttonHeld(f, id) { return (f.held.get(id) || 0) > 0; }
 /** The stick finger's record, or null. */
 export function stickOf(f) { return f.stickId === null ? null : f.by.get(f.stickId) || null; }
 
-/** The turn the look finger has made since last asked (see lookStep), {yaw, pitch}; what a frame cannot take waits. */
+/**
+ * The turn the fingers have made since last asked (see lookStep), {yaw, pitch}; what a frame cannot take waits. The look
+ * finger and every finger on a look button (the fire button) add up; the frame's cap, lookMaxStep, is for all of them
+ * together, and the movement that waits stays with the fingers in the share each had.
+ */
 export function takeLook(f, sens) {
-  const rec = f.lookId === null ? null : f.by.get(f.lookId);
-  if (!rec || (!rec.px && !rec.py)) return { yaw: 0, pitch: 0 };
-  const s = lookStep({ x: rec.px, y: rec.py }, sens);
-  rec.px = s.rest.x; rec.py = s.rest.y;
+  let sx = 0, sy = 0;
+  const turning = [];
+  for (const rec of f.by.values()) {
+    if ((rec.role === 'look' || rec.look) && (rec.px || rec.py)) { turning.push(rec); sx += rec.px; sy += rec.py; }
+  }
+  if (!turning.length) return { yaw: 0, pitch: 0 };
+  const s = lookStep({ x: sx, y: sy }, sens);
+  for (const rec of turning) {
+    rec.px = sx ? s.rest.x * (rec.px / sx) : 0;
+    rec.py = sy ? s.rest.y * (rec.py / sy) : 0;
+  }
   return { yaw: s.yaw, pitch: s.pitch };
 }
 
@@ -325,22 +385,28 @@ export function hitTest(layout, x, y) {
 }
 
 /**
- * The slot chips for `count` owned weapons (slot order, five to a row, the rows going up from the ammunition
- * block): {cells: [{x, y, w, h}], rows, cols, chip}. The strip stays between the screen's left edge and the buttons
- * on the right, and inside the safe area.
+ * The slot chips for `count` owned weapons (slot order, up to five to a row, rows going up from the ammunition block),
+ * and after them the chip that opens the inventory: {cells: [{x, y, w, h}], menu: {x, y, w, h}, rows, cols, chip, x, y, w, h}
+ * (`rows` and `cols` count the weapon chips; x, y, w, h box the whole strip). The strip stays inside the safe area, between
+ * the buttons on the right and the radar on the left; when the health stands under the radar (compact) it keeps clear of
+ * the health too, with fewer chips to a row and more rows. A strip too tall for the room above the ammunition block
+ * reaches down over the block (the weapons button), never over the arrows beside it.
  */
 export function slotStripLayout(layout, count) {
   const k = layout.k, gap = Math.round(6 * k);
   const chip = Math.max(TOUCH.minTarget, Math.round(TOUCH.chip * k));
-  const cols = Math.max(1, Math.min(count, TOUCH.chipCols)), rows = Math.max(1, Math.ceil(count / TOUCH.chipCols));
+  const hud = layout.hud, a = hud.ammo;
+  let lo = Math.max(layout.safe.left + gap, hud.radar.x + hud.radar.w + gap);
+  if (layout.compact) lo = Math.max(lo, hud.health.x + hud.health.w + gap);
+  const hi = layout.cluster.left - gap;
+  const items = count + 1;   // the weapons, then the inventory chip
+  const room = clamp(Math.floor((hi - lo + gap) / (chip + gap)), 1, TOUCH.chipCols);
+  const cols = Math.min(items, room), rows = Math.ceil(items / cols);
   const w = cols * chip + (cols - 1) * gap, h = rows * chip + (rows - 1) * gap;
-  const a = layout.hud.ammo;
-  const lo = layout.safe.left + layout.gap, hi = layout.cluster.left - layout.gap;
   const x0 = clamp(a.x + a.w / 2 - w / 2, lo, Math.max(lo, hi - w));
-  const y0 = Math.max(layout.safe.top + layout.gap, a.y - gap - h);
+  const y0 = Math.max(layout.safe.top + gap, a.y - gap - h);
+  const at = (i) => ({ x: x0 + (i % cols) * (chip + gap), y: y0 + Math.floor(i / cols) * (chip + gap), w: chip, h: chip });
   const cells = [];
-  for (let i = 0; i < count; i++) {
-    cells.push({ x: x0 + (i % TOUCH.chipCols) * (chip + gap), y: y0 + Math.floor(i / TOUCH.chipCols) * (chip + gap), w: chip, h: chip });
-  }
-  return { cells, rows, cols, chip, x: x0, y: y0, w, h };
+  for (let i = 0; i < count; i++) cells.push(at(i));
+  return { cells, menu: at(count), rows: Math.ceil(count / cols), cols: Math.min(count, cols), chip, x: x0, y: y0, w, h };
 }

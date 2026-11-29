@@ -624,3 +624,86 @@ body.touch .hud.map-open .wavebox, body.touch .hud.map-open .bossbar { visibilit
 
 /* the graphics card hints name the launcher, Windows and keys: not for a phone */
 body.touch .gpu-hint, body.touch .gpu-note, body.touch .gpu-row, body.touch .row:has(#s-gpu) { display: none !important; }
+
+/* ---- wave 18: short windows (a phone on its side, 690 x 270 to 844 x 390) */
+/* The HUD without the touch layer (a desktop window dragged low, or ?notouch on a phone): the radar is 38 % of the
+   window's height instead of 220 px, the health and the ammunition shrink, and the kill feed stops above the ammunition
+   block, so that the four never run into each other (they did, from 345 px of height down). With touch on, the layout of
+   core/touch.js places the same parts, and these rules stay out (body:not(.touch)). */
+@media (max-height: 360px) {
+  body:not(.touch) .radar { left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); width: min(220px, 38vh); height: min(220px, 38vh); }
+  body:not(.touch) .wavebox { top: max(8px, env(safe-area-inset-top)); }
+  body:not(.touch) .wave-title { font-size: 17px; }
+  body:not(.touch) .wave-sub { font-size: 12px; margin-top: 1px; }
+  body:not(.touch) .wave-break { font-size: 11px; margin-top: 2px; min-height: 12px; }
+  body:not(.touch) .scorebox { top: max(8px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); }
+  body:not(.touch) .score-label { font-size: 10px; }
+  body:not(.touch) .score-val { font-size: 26px; }
+  body:not(.touch) .money { font-size: 15px; margin-top: 2px; }
+  body:not(.touch) .fps { font-size: 10px; margin-top: 2px; }
+  /* from under the score down to the ammunition block (about 138 px of it at the bottom): the older lines are cut at the top */
+  body:not(.touch) .killfeed { top: 78px; right: max(14px, env(safe-area-inset-right)); gap: 2px; max-height: calc(100% - 78px - 142px); overflow: hidden; justify-content: flex-end; }
+  body:not(.touch) .feed-line { font-size: 12px; padding: 2px 8px; gap: 8px; }
+  body:not(.touch) .feed-streak { font-size: 10px; }
+  body:not(.touch) .status { padding: 0 max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+  body:not(.touch) .stamina, body:not(.touch) .armor { width: 170px; height: 5px; margin-bottom: 4px; }
+  body:not(.touch) .health-label { font-size: 10px; letter-spacing: 0.2em; }
+  body:not(.touch) .health-row { gap: 8px; margin-top: 2px; }
+  body:not(.touch) .health-bar { width: 170px; height: 8px; }
+  body:not(.touch) .health-num { font-size: 28px; min-width: 46px; }
+  body:not(.touch) .ammo-name { font-size: 11px; letter-spacing: 0.14em; }
+  body:not(.touch) .ammo-row { margin-top: 0; }
+  body:not(.touch) .ammo-mag { font-size: 40px; }
+  body:not(.touch) .ammo-res { font-size: 18px; margin-left: 4px; }
+  body:not(.touch) .reload { margin-top: 3px; }
+  body:not(.touch) .reload-txt { font-size: 10px; margin-top: 2px; }
+  body:not(.touch) .ammo-warn { font-size: 10px; min-height: 12px; margin-top: 2px; }
+  body:not(.touch) .grenades { font-size: 16px; margin-top: 3px; gap: 5px; }
+  body:not(.touch) .gren-key { font-size: 9px; }
+  body:not(.touch) .bossbar { top: 56px; }
+  body:not(.touch) .banner { top: 20%; left: 210px; right: 210px; }
+  body:not(.touch) .toast { bottom: 22%; font-size: 15px; }
+}
+
+/* The main menu on a short window: the title and the hint on the left, the buttons in a column on the right, so that
+   every button (What's new too) is in sight without a scroll and the hint is beside them, not under. The key list and
+   the graphics card hint are left out (the Controls button and the settings have them). */
+@media (max-height: 340px) {
+  #screen-menu .panel.menu { width: min(640px, 100%); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-flow: row dense; column-gap: 18px; row-gap: 8px; align-content: center; align-items: center; }
+  #screen-menu .panel.menu > .btn { grid-column: 2; }
+  #screen-menu .panel.menu > :not(.btn) { grid-column: 1; }
+  #screen-menu .panel.menu > .mini-ctl, #screen-menu .panel.menu > .gpu-hint { display: none; }
+  #screen-menu .panel.menu > .tagline, #screen-menu .panel.menu > .hint, #screen-menu .panel.menu > .version { margin: 0; }
+  #screen-menu .panel.menu > .hint { font-size: 12px; line-height: 1.35; }
+}
+
+/* The shop on a low window (up to 400 px: 667 x 375, 690 x 270, 818 x 320): two columns. The title, the wallet and the
+   buttons stand on the left and never scroll, what the wave earned is a row above the list, and the list of maps and
+   weapons on the right is the only thing that scrolls. The wallet and the battle button are in sight at once. */
+@media (max-height: 400px) {
+  .panel.shop { display: grid; grid-template-columns: minmax(12em, 0.34fr) minmax(0, 0.66fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "title earn" "wallet body" "foot body"; gap: 0.4em 0.9em; padding: 0.5em 0.8em; }
+  .shop-top { display: contents; }
+  .shop-title { grid-area: title; align-self: end; }
+  .shop-sub { display: none; }
+  .shop-wallet { grid-area: wallet; align-self: start; }
+  .shop-earn { grid-area: earn; align-self: end; min-width: 0; }
+  .shop-body { grid-area: body; }
+  .shop-foot { grid-area: foot; align-self: end; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-end; gap: 0.4em; }
+  .shop-foot > .btn:not(.primary), .shop .shop-foot .btn.primary { flex: none; max-width: none; width: 100%; text-align: center; }
+  .shop-msg { order: -1; flex: none; min-height: 0; }
+  .shop-msg:empty { display: none; }
+  .shop .shop-foot .btn.primary { font-size: 1.1em; padding: 0.45em 0.6em; white-space: normal; }
+  .map-grid, .shop-grid { grid-template-columns: repeat(auto-fill, minmax(15em, 1fr)); }
+  .earn-grid { gap: 0 1em; }
+}
+
+/* the inventory on touch: above the layer (it answers fingers), rows a finger can hit, the head with the close button
+   stays in sight when a long list scrolls. A tap on a row takes the weapon, a tap outside the panel closes it (player/touch.js). */
+body.touch .inventory { z-index: 6; touch-action: pan-y; overscroll-behavior: contain; padding-top: 0; background: rgba(10, 11, 13, 0.94); }
+body.touch .inv-head { position: sticky; top: 0; z-index: 1; align-items: center; margin: 0 -16px 4px; padding: 6px 16px 4px; background: rgba(10, 11, 13, 0.96); }
+.inv-x { font-family: var(--font); font-size: 14px; letter-spacing: 0.1em; color: var(--ink); background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.28); padding: 0 14px; min-height: 44px; min-width: 44px; cursor: pointer; text-transform: uppercase; }
+.inv-x:active { background: rgba(232, 137, 43, 0.4); border-color: var(--accent); }
+body.touch .inventory .inv-w { min-height: 44px; align-items: center; cursor: pointer; }
+body.touch .inventory .inv-w:active { background: rgba(232, 137, 43, 0.25); }
+body.touch .inventory .inv-slot { min-width: 22px; font-size: 16px; }
+.t-chip.t-menu b, .t-chip.t-menu { font-size: 26px; line-height: 1; font-weight: 800; }

@@ -8,7 +8,8 @@
 //   - the buttons hold or press actions: fire and jump are held, aim and crouch are switches, reload, grenade and the
 //     weapon arrows are presses, the pause icon, the radar (big map) and the ammunition block (slot strip) are taps.
 // Every finger is told apart by its pointerId and has one role for as long as it is down (core/touch.js): the stick,
-// the look or a button. Fire and look work at the same time with two fingers.
+// the look or a button. A finger on the fire button is held-fire and, once it slides past a small slop, a look finger as
+// well (aim while shooting with one thumb); a second finger on the field turns the view too, the two add up.
 //
 // What a finger is, where the buttons are, and the stick and look maths are pure and live in core/touch.js; this file
 // reads pointer events, positions the DOM that hud.js built (#t-layer) and writes actions into the input layer.
@@ -28,7 +29,7 @@ export class TouchInput {
   constructor(game) {
     this.game = game;
     this.active = false;
-    this.fingers = createFingers();
+    this.fingers = createFingers({ lookButtons: TOUCH.lookButtons });
     this.layout = null;
     this.holds = new Set();          // input actions this layer holds right now (setVirtual)
     this.aimOn = false;              // the switches
@@ -67,7 +68,7 @@ export class TouchInput {
     const stop = (e) => { if (this.active) e.preventDefault(); };
     for (const type of ['contextmenu', 'selectstart', 'dblclick', 'gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, stop);
     document.addEventListener('touchmove', (e) => {
-      if (this.active && e.cancelable && !(e.target.closest && e.target.closest('.panel, .shop-body, .news-body'))) e.preventDefault();
+      if (this.active && e.cancelable && !(e.target.closest && e.target.closest('.panel, .shop-body, .news-body, .inventory'))) e.preventDefault();
     }, { passive: false });
     // the first tap is the user gesture the browser wants for sound, full screen and the landscape lock
     document.addEventListener('pointerup', (e) => this.onFirstGesture(e), true);
@@ -144,6 +145,7 @@ export class TouchInput {
       inp.setTouchMove(0, 0);
     }
     this.holds.clear();
+    if (this.invTaps) this.invTaps.clear();
     this.aimOn = this.crouchOn = this.sprintOn = false;
     this.closeStrip();
     this.live = false;
@@ -171,6 +173,8 @@ export class TouchInput {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     const g = this.game, x = e.clientX, y = e.clientY;
+    // the inventory is open over the field (the view and the weapon are lowered): a touch outside it closes it and is no more
+    if (g.shop && g.shop.invOpen) { g.shop.closeInventory(); return; }
     const rec = fingerDown(this.fingers, e.pointerId, hitTest(this.layout, x, y), x, y);
     if (!rec) return;
     try { this.layer.setPointerCapture(e.pointerId); } catch (err) { /* not an active pointer (a test): the window listeners take over */ }
@@ -264,6 +268,18 @@ export class TouchInput {
       });
       this.slotsEl.appendChild(b);
     });
+    // after the weapons: the chip that opens the inventory (the I key of a keyboard)
+    const m = document.createElement('button');
+    m.className = 't-chip t-menu';
+    m.style.left = px(S.menu.x); m.style.top = px(S.menu.y); m.style.width = px(S.menu.w); m.style.height = px(S.menu.h);
+    m.textContent = '≡';
+    m.setAttribute('aria-label', t('inventory'));
+    m.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      this.tap(TOUCH_ACTIONS.inventory);
+      this.closeStrip();
+    });
+    this.slotsEl.appendChild(m);
   }
 
   /** Switch to the weapon of slot N (1..10; only owned ones answer, as with the digit keys). */
@@ -272,7 +288,11 @@ export class TouchInput {
     this.closeStrip();
   }
 
-  /** A tap on the big map, which sits above the layer when touch play is on (styles.css), closes it. */
+  /**
+   * The overlays that open over the field sit above the layer when touch play is on (styles.css) and answer a finger.
+   * A tap on the big map closes it. In the inventory a tap on the close button closes it, a tap on the row of a weapon
+   * takes that weapon in hand (as its digit key does) and closes it, a tap on the rest of the panel does nothing.
+   */
   bindOverlays() {
     const g = this.game;
     if (g.bigMap && g.bigMap.el) {
@@ -281,6 +301,27 @@ export class TouchInput {
         e.preventDefault(); e.stopPropagation();
         g.bigMap.close();
       });
+    }
+    if (g.shop && g.shop.inv) {
+      // a tap counts when the finger lifts near where it landed: the list scrolls with a finger (touch-action: pan-y),
+      // and a drag, which the browser ends with a pointercancel, must not pick a weapon. What was under the finger is
+      // noted at the landing, because the list is drawn again while ammunition changes.
+      const taps = this.invTaps = new Map();   // pointerId -> {x, y, slot} (slot 0: the close button)
+      g.shop.inv.addEventListener('pointerdown', (e) => {
+        if (!this.active) return;
+        e.stopPropagation();
+        const hit = e.target.closest ? e.target.closest('.inv-x, [data-slot]') : null;
+        if (hit) taps.set(e.pointerId, { x: e.clientX, y: e.clientY, slot: hit.classList.contains('inv-x') ? 0 : Number(hit.dataset.slot) });
+      });
+      window.addEventListener('pointerup', (e) => {
+        const tap = taps.get(e.pointerId);
+        if (!tap) return;
+        taps.delete(e.pointerId);
+        if (!this.active || !g.shop.invOpen || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TOUCH.tapSlop) return;
+        if (tap.slot) this.chooseSlot(tap.slot);
+        g.shop.closeInventory();
+      });
+      window.addEventListener('pointercancel', (e) => taps.delete(e.pointerId));
     }
   }
 
