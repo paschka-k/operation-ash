@@ -7,6 +7,11 @@
 //   snapMap(game)                     game.mapView = {mapId, half, image} for the big map and the radar
 //   gr.buildShelter(world) / gr.clearShelter()   the roof map of the weather: built with the map when it has weather, freed with it
 //
+// Wave 18: a map that does not build no longer leaves the loading screen up for ever. The half-built map is thrown away,
+// the block is built instead, game.mapFailure = {mapId, reason} says what failed (Game._adoptMap makes the wave's map the
+// block for the director) and a notice tells the player; when even the block fails the promise rejects and the caller
+// (main.js) goes back to the menu.
+//
 // The caller decides the game state afterwards (Game.leaveShop, startGame, revive in main.js).
 
 import { buildLevel } from '../world/level.js';
@@ -28,6 +33,19 @@ export function snapMap(game) {
   return game.mapView;
 }
 
+/** Why a build failed, in a line for the player. */
+const reasonOf = (e) => String(e && e.message ? e.message : e).slice(0, 160);
+
+/** Throw away what a failed build left: the litter, the roof map, the half-built level. Never throws. */
+function discard(game) {
+  const gr = game.gr;
+  try {
+    if (game.scatter) { gr.removeNoAO(game.scatter.group); game.scatter.dispose(); game.scatter = null; }
+  } catch (e) { game.scatter = null; }
+  try { gr.clearShelter(); } catch (e) { /* nothing to free */ }
+  try { if (game.world) game.world.dispose(); } catch (e) { /* the level may be half made */ }
+}
+
 /** Let the browser draw the loading screen once (a hidden tab draws nothing: then a short timer does). */
 function paint() {
   return new Promise((resolve) => {
@@ -44,7 +62,7 @@ function paint() {
  */
 export function switchMap(game, mapId) {
   if (game.switching) return game.switching;
-  const run = async () => {
+  const build = async (mapId) => {
     const t0 = performance.now();
     const gr = game.gr, hud = game.hud;
     game.state = 'loading';
@@ -70,7 +88,7 @@ export function switchMap(game, mapId) {
 
     // the new map: static level, props, spawn and cover points; litter; its light and weather
     buildLevel(gr.scene, game, mapId);
-    game.scatter = createScatter(gr.scene, game.world, game.settings.quality);
+    game.scatter = createScatter(gr.scene, game.world, game.effectiveQuality ? game.effectiveQuality() : game.settings.quality);
     gr.addNoAO(game.scatter.group);
     gr.applyAtmosphere(game.world.layout ? game.world.layout.atmosphere : mapId);
     gr.setLampLights(mapLamps(game.world));
@@ -88,6 +106,26 @@ export function switchMap(game, mapId) {
     game.lastSwitch = { mapId, ms: Math.round(t3 - t0), build: Math.round(t2 - t1), snapAndCompile: Math.round(t3 - t2), shelter: Math.round(t2c - t2b) };
     console.info(`[map] ${mapId}: ${game.lastSwitch.ms} ms (build ${game.lastSwitch.build}, picture and shaders ${game.lastSwitch.snapAndCompile})`);
   };
+  const run = async () => {
+    game.mapFailure = null;
+    try {
+      await build(mapId);
+    } catch (e) {
+      console.error(`[map] ${mapId} did not build:`, e);
+      discard(game);
+      game.mapFailure = { mapId, reason: reasonOf(e) };
+      if (mapId === 'block') throw e;   // nothing left to fall back to
+      try {
+        await build('block');
+      } catch (e2) {
+        console.error('[map] the block did not build either:', e2);
+        discard(game);
+        throw e2;
+      }
+      // game.mapFailure stays set: the game layer (Game._adoptMap) tells the director that the wave is on the block now
+      if (game.notice) game.notice.show(t('mapFailTitle'), t('mapFailSub', { name: t('map_' + mapId), reason: reasonOf(e), block: t('map_block') }), 8);
+    }
+  };
   const p = run().finally(() => { game.switching = null; });
   game.switching = p;
   return p;
@@ -96,6 +134,6 @@ export function switchMap(game, mapId) {
 /** switchMap only when `mapId` is not the map on screen. Resolves true when it switched. */
 export function ensureMap(game, mapId) {
   if (game.switching) return game.switching.then(() => ensureMap(game, mapId));
-  if (game.world && game.world.mapId === mapId) return Promise.resolve(false);
+  if (game.world && game.world.mapId === mapId && !game.world.disposed) return Promise.resolve(false);   // a level thrown away by a failed build is no map on screen
   return switchMap(game, mapId).then(() => true);
 }

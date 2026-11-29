@@ -13,6 +13,15 @@ export const QUALITY = {
 };
 export const QUALITY_ORDER = ['low', 'medium', 'high'];
 
+// Wave 18: the graphics ladder (core/gpu.js GRAPHICS_STEPS). On the full step the quality is the one the player chose, the
+// very same preset object. A step below takes the low quality whatever was chosen: lite without SMAA, safe also with the
+// shadow maps at 512 (and, in the pipeline, without the composer: no ambient occlusion, bloom or light shafts at all).
+export function qualityAt(step, name) {
+  if (step === 'lite') return { ...QUALITY.low, smaa: false };
+  if (step === 'safe') return { ...QUALITY.low, smaa: false, shadow: 512 };
+  return QUALITY[name] || QUALITY.medium;
+}
+
 // Key bindings: what the game does (an action) and the physical keys that do it. The game asks
 // for actions, never for keys, so a binding can change without touching the code that reads it.
 // Codes are KeyboardEvent.code values plus Mouse0 (left button), Mouse1 (middle), Mouse2 (right).
@@ -75,6 +84,8 @@ export const DEFAULT_SETTINGS = {
   touchSens: 1.0,        // look speed of the finger, a multiplier of TOUCH.lookRadPerPx
   qualityChosen: false,  // the player picked the quality himself: a touch device then stops starting on the light one
   scansChosen: false,    // the same for the photoscans (a touch device leaves them out until the player switches them on)
+  // ---- wave 18 settings (graphics ladder, core/gpu.js)
+  safe: false,           // "Safe graphics": start on the step with no post processing (the address ?safe and ?nosafe beat it)
 };
 
 const KEY = 'ruined-block-fps.settings.v1';
@@ -366,6 +377,23 @@ const STR = {
     tc_map: 'Радар — большая карта (коснись). Значок вверху справа — пауза.',
     tb_fire: 'Огонь', tb_aim: 'Прицел', tb_jump: 'Прыжок', tb_crouch: 'Присед', tb_reload: 'Перезарядка', tb_grenade: 'Граната',
     tb_prev: 'Прошлое оружие', tb_next: 'Следующее оружие', tb_pause: 'Пауза',
+    // ---- wave 18: a black frame and the graphics ladder, a lost context, a map that did not build, the ?debug panel
+    safeGfx: 'Безопасная графика (без обработки кадра; для случая, когда мир чёрный)',
+    gfxDowngraded: 'Графика упрощена: {reason}',
+    gfx_black: 'чёрный кадр',
+    gfx_contextlost: 'видеокарта сбросила графику',
+    gfx_nofloat: 'видеокарта не рисует в буферы с плавающей точкой',
+    ctxLostTitle: 'Видеокарта сбросила графику',
+    ctxLostSub: 'Игра на паузе. Подождите: картинка вернётся сама. Если нет, перезагрузите страницу.',
+    mapFailTitle: 'Карта не собралась',
+    mapFailSub: 'Карта «{name}»: {reason}. Играем на карте «{block}».',
+    startFailTitle: 'Игра не началась',
+    startFailSub: 'Причина: {reason}. Перезагрузите страницу.',
+    dbgTitle: 'Диагностика',
+    dbgCopy: 'Скопировать отчёт',
+    dbgCopied: 'Скопировано',
+    dbgCopyFail: 'Не вышло: выделите текст и скопируйте вручную',
+    dbgClose: 'Закрыть',
   },
   en: {
     title: 'OPERATION ASH',
@@ -637,6 +665,23 @@ const STR = {
     tc_map: 'Tap the radar for the big map. The icon at the top right pauses.',
     tb_fire: 'Fire', tb_aim: 'Aim', tb_jump: 'Jump', tb_crouch: 'Crouch', tb_reload: 'Reload', tb_grenade: 'Grenade',
     tb_prev: 'Previous weapon', tb_next: 'Next weapon', tb_pause: 'Pause',
+    // ---- wave 18: a black frame and the graphics ladder, a lost context, a map that did not build, the ?debug panel
+    safeGfx: 'Safe graphics (no frame processing; for when the world is black)',
+    gfxDowngraded: 'Graphics simplified: {reason}',
+    gfx_black: 'black frame',
+    gfx_contextlost: 'the graphics card reset the graphics',
+    gfx_nofloat: 'the graphics card cannot draw to float buffers',
+    ctxLostTitle: 'The graphics card reset the graphics',
+    ctxLostSub: 'The game is paused. Wait: the picture comes back by itself. If it does not, reload the page.',
+    mapFailTitle: 'The map did not build',
+    mapFailSub: 'Map "{name}": {reason}. Playing on "{block}".',
+    startFailTitle: 'The game did not start',
+    startFailSub: 'Reason: {reason}. Reload the page.',
+    dbgTitle: 'Diagnostics',
+    dbgCopy: 'Copy the report',
+    dbgCopied: 'Copied',
+    dbgCopyFail: 'Failed: select the text and copy it by hand',
+    dbgClose: 'Close',
   },
 };
 /** The two string tables ({ru, en}), for the test that walks them whole (tests/core/screens.test.mjs). */

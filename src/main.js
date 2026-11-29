@@ -22,13 +22,15 @@ import { createGamepad } from './player/gamepad.js';
 import { createBigMap } from './ui/bigmap.js';
 import { createKeyScreen } from './ui/keys.js';
 import { createGpuInfo } from './ui/gpu.js';
+import { createDebugPanel, createNotice, installDiagLog } from './ui/debug.js';
 import { createWeather } from './world/weather.js';
 import { createPlayerShadow } from './player/shadow.js';
 import { switchMap, ensureMap, snapMap, mapLamps } from './game/maps.js';
 import { routesFor } from './core/routes.js';
 import { createWhatsNew } from './ui/whatsnew.js';
 import { createTouch } from './player/touch.js';
-import { touchModeFor, touchQuery, qualityFor, qualityToKeep, scansFor } from './core/touch.js';
+import { touchModeFor, touchQuery, qualityFor, qualityToKeep, scansFor, isMobile, queryFlag } from './core/touch.js';
+import { PROBE, graphicsQuery, isBlackFrame, nextGraphicsStep, startStep } from './core/gpu.js';
 import { TOUCH } from './core/rules.js';
 
 const STEP = 1 / PHYSICS_HZ;
@@ -55,6 +57,16 @@ class Game {
     this.qualityCooldown = 0;
     this.deathTimer = null;
     this.last = performance.now();
+    // wave 18: the graphics ladder (core/gpu.js). ?nosafe turns the automatic steps down off; `probe` is the run of black-frame
+    // probes in progress ({left, wait, black}), `lastProbe` the last one read (the ?debug panel shows it); forceBlack is a
+    // test hook: the probes read black whatever is on the canvas, so the whole ladder can be walked in a browser
+    this.autoSteps = graphicsQuery(location.search) !== 'nosafe';
+    this.gfxReason = null;
+    this.probe = null;
+    this.lastProbe = null;
+    this.forceBlack = false;
+    this.notice = null;
+    this.debug = null;
   }
 
   async init() {
@@ -73,13 +85,22 @@ class Game {
       console.error(e);
       return;
     }
+    // wave 18: the first step of the graphics ladder (?safe, ?nosafe, the setting, no float colour buffers) before anything is
+    // baked or built; the notice is a message outside the HUD; the context may be taken away and given back
+    this.notice = createNotice();
+    const first = startStep({ query: graphicsQuery(location.search), setting: !!this.settings.safe, float: this.gr.caps.float });
+    this.gfxReason = first.reason;   // 'query' | 'setting' | 'nofloat' | null: why the game started below the full step
+    if (first.step !== 'full') { this.gr.setStep(first.step); this.hud.syncSettings(); }
+    this.gr.onLost = () => this.onContextLost();
+    this.gr.onRestored = () => this.onContextRestored();
     // wave 14: the graphics card in the settings, and the hint in the main menu on integrated graphics
     this.gpuInfo = createGpuInfo(this);
+    if (queryFlag(location.search, 'debug')) this.debug = createDebugPanel(this);
     // wave 15: weather particles and the light of the first map (core/atmosphere.js)
     this.gr.weather = createWeather(this.gr);
     this.gr.applyAtmosphere('block');
 
-    const aniso = Math.min(QUALITY[this.settings.quality].aniso, this.gr.renderer.capabilities.getMaxAnisotropy());
+    const aniso = Math.min(QUALITY[this.effectiveQuality()].aniso, this.gr.renderer.capabilities.getMaxAnisotropy());
     // Photoscans are optional files. The setting and ?noscans in the address leave them out; a touch device leaves them
     // out too until the player switches them on (or ?scans), see core/touch scansFor.
     const scans = this.scansWanted();
@@ -95,7 +116,7 @@ class Game {
     this.audio = createAudio(this);
     this.fx = createEffects(this);
     buildLevel(this.gr.scene, this);   // sets this.world and this.props
-    this.scatter = createScatter(this.gr.scene, this.world, this.settings.quality);
+    this.scatter = createScatter(this.gr.scene, this.world, this.effectiveQuality());
     this.gr.addNoAO(this.scatter.group); // clutter is too small to matter for ambient occlusion
     this.player = createPlayer(this);
     this.playerShadow = createPlayerShadow(this);   // wave 15: the body's shadow, shadow maps only
@@ -139,6 +160,8 @@ class Game {
     this.state = 'menu';
     this.hud.showScreen('menu');
     this.ready = true;
+    // no float colour buffers: the game started on the safe step, and the player is told why
+    if (this.gfxReason === 'nofloat') this.notice.show(t('gfxDowngraded', { reason: t('gfx_nofloat') }), '', 6);
 
     requestAnimationFrame((now) => { this.last = now; this.loop(now); });
     const params = new URLSearchParams(location.search);
@@ -161,8 +184,11 @@ class Game {
       coarse = matchMedia('(pointer: coarse)').matches;
       anyFine = matchMedia('(any-pointer: fine)').matches;
     } catch (e) { /* a browser without the media queries: the touch points alone decide */ }
+    // wave 18: a phone is told by the browser (client hints, user agent), not by its pointers alone: a mouse plugged in or a
+    // desktop mode makes `any-pointer: fine` true on a phone and used to switch the touch interface off
+    const mobile = isMobile({ userAgentData: navigator.userAgentData, userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints || 0 });
     return touchModeFor({
-      coarse, anyFine, maxTouchPoints: navigator.maxTouchPoints || 0,
+      coarse, anyFine, mobile, maxTouchPoints: navigator.maxTouchPoints || 0,
       query: touchQuery(location.search), setting: this.settings.touchMode,
     });
   }
@@ -187,12 +213,136 @@ class Game {
     if (!QUALITY[name]) return;
     this.settings.quality = name;
     this.gr.setQuality(name);
-    this.fx.setQuality(QUALITY[name].particles);
-    const aniso = Math.min(QUALITY[name].aniso, this.gr.renderer.capabilities.getMaxAnisotropy());
-    setAnisotropy(this.textures, aniso);
-    if (this.scatter) this.scatter.setDensity(name);
+    // picking a quality by hand after an automatic step down tries the full graphics again (the probes look at the frame
+    // once more and bring the step down again at once if it is still black); the setting "Safe graphics" stays as it is
+    if (fromUser && this.gr.step === 'lite') { this.gfxReason = null; this.applyStep('full'); this.armProbe(); }
+    this._lightenScene();
     this.hud.syncSettings();
     if (fromUser) { this.lowTime = 0; this.qualityCooldown = 8; }
+  }
+
+  // ---- wave 18: the graphics ladder (core/gpu.js)
+  /** The quality the scene is really drawn at: the one in the settings on the full step, the low one on a step below. */
+  effectiveQuality() {
+    return this.gr && this.gr.step !== 'full' ? 'low' : this.settings.quality;
+  }
+
+  /** Particles, anisotropy and litter follow the quality in use (effectiveQuality). */
+  _lightenScene() {
+    const name = this.effectiveQuality(), q = QUALITY[name];
+    if (this.fx) this.fx.setQuality(q.particles);
+    if (this.textures) setAnisotropy(this.textures, Math.min(q.aniso, this.gr.renderer.capabilities.getMaxAnisotropy()));
+    if (this.scatter) this.scatter.setDensity(name);
+  }
+
+  /** Go to a step of the ladder; false when it is the one already. */
+  applyStep(step) {
+    if (!this.gr.setStep(step)) return false;
+    this._lightenScene();
+    if (this.hud) this.hud.syncSettings();
+    if (this.debug) this.debug.refresh();
+    return true;
+  }
+
+  /**
+   * One step down the ladder full -> lite -> safe for `reason` ('black', 'contextlost', 'nofloat'; core/gpu.js
+   * nextGraphicsStep), with the notice "Graphics simplified: <reason>". On a step that is not safe the probes run again, so
+   * a lite that is black as well goes on to safe. Returns the step now; safe stays safe. Not saved: the setting "Safe graphics"
+   * is the player's own choice.
+   */
+  enterSafeMode(reason = 'black') {
+    const from = this.gr.step, to = nextGraphicsStep(from, reason);
+    if (to === from) return from;
+    this.gfxReason = reason;
+    this.applyStep(to);
+    console.info(`[gfx] ${from} -> ${to} (${reason})`);
+    this.notice.show(t('gfxDowngraded', { reason: t('gfx_' + reason) }), '', 4);
+    if (to !== 'safe') this.armProbe();
+    return to;
+  }
+
+  /** The settings line "Safe graphics": on is the safe step, off goes back to the full one (and looks at the frame again). */
+  setSafeGraphics(on) {
+    this.settings.safe = !!on;
+    this.saveSettings();
+    if (on) this.applyStep('safe');
+    else { this.gfxReason = null; this.applyStep('full'); this.armProbe(); }
+    if (this.hud) this.hud.syncSettings();
+  }
+
+  /** Three probes of the frame, about half a second apart, once the game is on screen (a new game, the next wave, a revival). */
+  armProbe() {
+    this.probe = { left: PROBE.count, wait: PROBE.every, black: 0 };
+  }
+
+  /**
+   * One tick of the probe run, right after the frame was drawn (the canvas can be read only in that task). Three black probes
+   * in a row while the game is playing lower the step; a probe that is not black ends the run's streak. Not while the page
+   * is hidden, the picture is fading in or out, or the context is lost.
+   */
+  tickProbe(dt) {
+    const p = this.probe;
+    if (!p || this.state !== 'playing' || document.hidden || this.gr.contextLost || this.gr.uniforms.fade.value < 0.99) return;
+    p.wait -= dt;
+    if (p.wait > 0) return;
+    p.wait = PROBE.every;
+    const samples = this.forceBlack ? new Array(9).fill(0) : this.gr.probeFrame();
+    let black = isBlackFrame(samples, { max: PROBE.max }), denseMax = null;
+    if (black && !this.forceBlack) {
+      // nine points can all land on the dark parts of a night street: look again at the whole frame before calling it black
+      const dense = this.gr.probeFrame({ dense: true });
+      black = isBlackFrame(dense, { max: PROBE.max });
+      denseMax = dense.length ? Math.max(...dense) : null;
+    }
+    this.lastProbe = { samples, black, denseMax, step: this.gr.step, at: +this.time.toFixed(1), forced: !!this.forceBlack };
+    p.black = black ? p.black + 1 : 0;
+    p.left--;
+    if (p.black >= PROBE.count) {
+      this.probe = null;
+      if (this.autoSteps) this.enterSafeMode('black');
+    } else if (p.left <= 0) this.probe = null;
+    if (this.debug) this.debug.refresh();
+  }
+
+  /** The card took the context away: pause, say so. Three keeps the canvas dead until the browser gives the context back. */
+  onContextLost() {
+    console.warn('[gfx] the WebGL context was lost');
+    this.probe = null;
+    if (this.state === 'playing') this.pause();
+    this.notice.show(t('ctxLostTitle'), t('ctxLostSub'));
+  }
+
+  /** The context is back: one step down for the next time, the baked things are drawn again, the game stays paused. */
+  onContextRestored() {
+    console.info('[gfx] the WebGL context was restored');
+    this.notice.hide();
+    if (this.autoSteps) this.enterSafeMode('contextlost');
+    try {
+      this.gr.rebake(this.world);   // the sky, the image based light, the roof map of the weather
+      snapMap(this);                // the picture from above of the radar and the big map
+    } catch (e) { console.error('[gfx] drawing the baked things again failed:', e); }
+    if (this.debug) this.debug.refresh();
+  }
+
+  /**
+   * A map that did not build was replaced by the block (game/maps.js switchMap): the director's map and the map of the
+   * checkpoint say the block too, so the wave is named right and a revival does not try the failed map again. True when it
+   * changed something.
+   */
+  _adoptMap() {
+    const f = this.mapFailure, core = this.director && this.director.core;
+    if (!f || !core || !this.world || this.world.mapId === f.mapId) return false;
+    core.map = this.world.mapId;
+    if (core.checkpoint) core.checkpoint.map = this.world.mapId;
+    return true;
+  }
+
+  /** The game could not start, not even on the block: back to the main menu with the reason on screen. */
+  _startFailed(e) {
+    console.error('[game] the game could not start:', e);
+    this.switching = null;
+    try { this.toMenu(); } catch (e2) { this.state = 'menu'; }
+    this.notice.show(t('startFailTitle'), t('startFailSub', { reason: String(e && e.message ? e.message : e).slice(0, 160) }), 12);
   }
 
   setSound(on) {
@@ -237,8 +387,9 @@ class Game {
     this.input.releaseAll(); // nothing pressed on a menu screen may leak into the game
     if (this.deathTimer) { clearTimeout(this.deathTimer); this.deathTimer = null; }
     const map = this.director.newSeed(opts.seed);
-    if (this.world.mapId !== map) return ensureMap(this, map).then(() => this._beginGame(opts));
-    this._beginGame(opts);
+    // wave 18: a map that does not build falls back to the block inside switchMap; when even that fails, back to the menu
+    if (this.world.disposed || this.world.mapId !== map) return ensureMap(this, map).then(() => this._beginGame(opts), (e) => this._startFailed(e));
+    try { this._beginGame(opts); } catch (e) { this._startFailed(e); }
   }
 
   _beginGame(opts) {
@@ -253,6 +404,7 @@ class Game {
     this.player.reset();
     this.weapons.reset();
     this.director.start();
+    if (this._adoptMap()) this.hud.banner(t('wave') + ' 1', this.director.mapName(), 2.5);   // start() named the map that failed
     this.shop.reset();
     this.gr.uniforms.fade.value = 1;
     this.gr.uniforms.damage.value = 0;
@@ -262,6 +414,7 @@ class Game {
     this.hud.hideScreens();
     this.hud.showHud(true);
     this.gr.viewScene.visible = true;
+    this.armProbe();
     this.testMode = !!opts.noLock;
     // a gamepad press is no user gesture: the browser would refuse the lock, so the pad plays without it
     if (!opts.noLock && !this.touchOn && this.lastDevice !== 'pad') this.input.lock();
@@ -319,14 +472,16 @@ class Game {
     this.shop.close();
     this.input.releaseAll();
     const map = this.director.core.map || 'block';
-    if (this.world.mapId !== map) return ensureMap(this, map).then(() => this._toBattle());
+    if (this.world.mapId !== map) return ensureMap(this, map).then(() => this._toBattle(), (e) => this._startFailed(e));
     this._toBattle();
   }
 
   _toBattle() {
+    this._adoptMap();
     this.state = 'playing';
     this.hud.hideScreens();
     this.hud.showHud(true);
+    this.armProbe();
     this.audio.resume();
     this.last = performance.now();
     // a click on the button is a user gesture; a refusal leaves the canvas click. A gamepad press is none.
@@ -341,7 +496,7 @@ class Game {
     this.input.releaseAll();
     // wave 15: the wave of death is fought again on its own map (the checkpoint's)
     const map = this.director.core.checkpoint.map || 'block';
-    if (this.world.mapId !== map) return ensureMap(this, map).then(() => this._revive());
+    if (this.world.mapId !== map) return ensureMap(this, map).then(() => this._revive(), (e) => this._startFailed(e));
     this._revive();
   }
 
@@ -354,6 +509,7 @@ class Game {
     this.world._places();
     this.player.reset();
     this.director.revive();          // money, score, counters, armour, and the arsenal through weapons.restore()
+    this._adoptMap();
     this.gr.uniforms.fade.value = 1;
     this.gr.uniforms.damage.value = 0;
     this.gr.uniforms.lowHealth.value = 0;
@@ -364,6 +520,7 @@ class Game {
     this.hud.hideScreens();
     this.hud.showHud(true);
     this.gr.viewScene.visible = true;
+    this.armProbe();
     this.last = performance.now();
     if (!this.testMode && !this.touchOn && this.lastDevice !== 'pad') this.input.lock();
   }
@@ -545,7 +702,10 @@ class Game {
     }
     this.gr.viewScene.visible = st === 'playing' || st === 'victory';
     if (this.playerShadow) this.playerShadow.update();
-    if (!this.skipRender) this.gr.render(st === 'paused' || st === 'shop' ? 0 : dt);
+    if (!this.skipRender) {
+      this.gr.render(st === 'paused' || st === 'shop' ? 0 : dt);
+      if (this.probe) this.tickProbe(dt);   // wave 18: the canvas can be read only in the task that drew it
+    }
 
     // automatic quality control
     if (st === 'playing' && !document.hidden && raw < 0.2) this.watchPerformance(raw);
@@ -621,7 +781,7 @@ class Game {
       riders: this.enemies.mountedCount(), wrecks: this.enemies.riders.wrecks.length, vehicles: this.enemies.riders.vehicles.count,
       player: { x: +p.pos.x.toFixed(2), z: +p.pos.z.toFixed(2), health: Math.round(p.health), alive: p.alive },
       weapon: { id: w.cur.id, mag: w.cur.mag, reserve: w.cur.reserve },
-      score: d.stats.score, kills: d.stats.kills, quality: this.settings.quality,
+      score: d.stats.score, kills: d.stats.kills, quality: this.settings.quality, graphics: this.gr.step,
       map: this.world.mapId,
     };
   }
@@ -639,6 +799,7 @@ class Game {
   }
 }
 
+if (queryFlag(location.search, 'debug')) installDiagLog();   // wave 18: ?debug keeps the errors from the very start
 const game = new Game();
 window.__game = game;
 game.init().catch((e) => {

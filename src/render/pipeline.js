@@ -15,8 +15,8 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { CSM } from 'three/addons/csm/CSM.js';
 import { makeDetailNormal, makeMacroNoise } from './materials.js';
-import { QUALITY } from '../config.js';
-import { gpuInfo } from '../core/gpu.js';
+import { qualityAt, QUALITY } from '../config.js';
+import { gpuInfo, GRAPHICS_STEPS, PROBE, probeGrid } from '../core/gpu.js';
 import { ATMOSPHERES, atmosphereFor, sunDirection } from '../core/atmosphere.js';
 import { BLOOM_THRESHOLD } from '../core/fleet.js';
 
@@ -35,6 +35,30 @@ function readGpu(gl) {
   } catch (e) { /* a lost context answers nothing */ }
   return gpuInfo(raw);
 }
+
+/** The four extensions the diagnostics page and the ladder care about (the ?debug panel lists them). */
+const WATCHED_EXTENSIONS = ['EXT_color_buffer_float', 'EXT_color_buffer_half_float', 'OES_texture_float_linear', 'WEBGL_multisampled_render_to_texture'];
+
+/**
+ * What the context can do, for the ?debug panel and for the choice of the first step: the limits the shaders run into,
+ * which of the watched extensions are there, and `float`, whether a half float or float colour buffer can be drawn to at
+ * all (the composer, the sky cube and the picture from above need one; without it only the safe step has a chance).
+ */
+function readCaps(gl) {
+  const get = (name) => { try { const v = gl.getParameter(gl[name]); return v === undefined ? null : v; } catch (e) { return null; } };
+  const ext = {};
+  for (const name of WATCHED_EXTENSIONS) { try { ext[name] = !!gl.getExtension(name); } catch (e) { ext[name] = false; } }
+  return {
+    version: get('VERSION'), glsl: get('SHADING_LANGUAGE_VERSION'),
+    maxTextureSize: get('MAX_TEXTURE_SIZE'), maxRenderbufferSize: get('MAX_RENDERBUFFER_SIZE'),
+    maxFragmentUniformVectors: get('MAX_FRAGMENT_UNIFORM_VECTORS'), maxVaryingVectors: get('MAX_VARYING_VECTORS'),
+    maxTextureImageUnits: get('MAX_TEXTURE_IMAGE_UNITS'), maxSamples: get('MAX_SAMPLES'),
+    ext, float: ext.EXT_color_buffer_float || ext.EXT_color_buffer_half_float,
+  };
+}
+
+/** How many shader errors the renderer keeps for the diagnostics page. */
+const SHADER_ERRORS_KEPT = 6;
 
 // Light shafts: bright sky around the sun is smeared along the line to the sun, so buildings
 // and the weapon cut visible beams out of the haze. Screen space, HDR, before bloom.
@@ -197,10 +221,20 @@ export class GameRenderer {
     this.canvas = canvas;
     this.settings = settings;
     this.pixelCap = opts.pixelCap || 2;   // largest device pixel ratio drawn at; wave 16: a touch device asks for TOUCH.pixelCap
+    /** Wave 18: the step of the graphics ladder (core/gpu GRAPHICS_STEPS); `full` draws the quality the player chose. */
+    this.step = GRAPHICS_STEPS.includes(opts.step) ? opts.step : 'full';
     this.qualityName = settings.quality;
-    this.q = QUALITY[this.qualityName];
+    this.q = qualityAt(this.step, this.qualityName);
+    /** The last shader programs that did not link (texts), newest last; see renderer.debug.onShaderError below. */
+    this.shaderErrors = [];
+    /** The context is lost (webglcontextlost) and not restored yet; onLost and onRestored are the game's handlers. */
+    this.contextLost = false;
+    this.onLost = null;
+    this.onRestored = null;
     this.noAO = new Set();
     this.aoSwaps = [];
+    this._baseHook = new WeakMap();   // material -> the hook prepareMaterial gave it (the cascades and the detail), for the safe step
+    this._glassKept = new WeakMap();  // fleet glass on the safe step -> its own hook and cache key, to give back on a higher step
     this.width = window.innerWidth;
     this.height = window.innerHeight;
 
@@ -219,7 +253,24 @@ export class GameRenderer {
     this.gpu = readGpu(this.renderer.getContext());
     console.info(`[gpu] ${this.gpu.name || 'unknown graphics'} (${this.gpu.kind}), powerPreference ${this.powerPreference}`);
     this.webgl2 = this.renderer.capabilities.isWebGL2 !== false;
+    /** What the context can do (limits, extensions, `float`): see readCaps. */
+    this.caps = readCaps(this.renderer.getContext());
     const r = this.renderer;
+    // A program that does not link draws nothing, and three says so only in the console; keep the text for the ?debug page.
+    r.debug.onShaderError = (gl, program, vertexShader, fragmentShader) => {
+      let text = '';
+      try {
+        text = [gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertexShader), gl.getShaderInfoLog(fragmentShader)].filter(Boolean).join(' | ');
+      } catch (e) { text = 'no log: ' + (e && e.message ? e.message : e); }
+      text = text.replace(/\s+/g, ' ').trim().slice(0, 700) || 'no log';
+      this.shaderErrors.push(text);
+      if (this.shaderErrors.length > SHADER_ERRORS_KEPT) this.shaderErrors.shift();
+      console.error('[gpu] a shader program did not link: ' + text);
+    };
+    // The browser may take the context away (memory, a driver reset). Three keeps its own handlers (it must call
+    // preventDefault for a restore to happen); ours only tell the game.
+    this.canvas.addEventListener('webglcontextlost', () => { this.contextLost = true; if (this.onLost) this.onLost(); });
+    this.canvas.addEventListener('webglcontextrestored', () => { this.contextLost = false; if (this.onRestored) this.onRestored(); });
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 0.72;
@@ -356,6 +407,16 @@ export class GameRenderer {
    */
   _buildEnvironment(atm) {
     const r = this.renderer;
+    if (!this.caps.float) {
+      // no colour buffer to draw the sky into: a flat sky of the fog colour and no image based light, the sun and the
+      // sky fill light the scene (the safe step is the only one such a device can run)
+      this.scene.background = new THREE.Color(atm.fog.color);
+      this.scene.environment = null;
+      this.viewScene.environment = null;
+      this.envTexture = null;
+      this.skyTexture = null;
+      return;
+    }
     if (!this._skyScene) {
       const skyScene = new THREE.Scene();
       const sky = new Sky();
@@ -564,13 +625,26 @@ export class GameRenderer {
       this.composer.passes.forEach((p) => p.dispose && p.dispose());
       this.composer.renderTarget1.dispose();
       this.composer.renderTarget2.dispose();
-    }
+    } else if (this.grade) this.grade.dispose();   // the holder of the grade uniforms of the safe step
     const q = this.q;
     const pr = this._pixelRatio();
     this.pr = pr;
     const r = this.renderer;
     r.setPixelRatio(pr);
     r.setSize(this.width, this.height);
+
+    if (this.step === 'safe') {
+      // Wave 18, the safe step: no composer, no half float target, no pass. render() draws the scene and then the weapon
+      // straight to the canvas. The grade pass is kept as a bag of uniforms only (the game writes the damage, fade and
+      // low health values into gr.uniforms); nothing draws it.
+      this.composer = null;
+      this.gtao = this.rays = this.bloom = this.smaa = null;
+      const grade = new ShaderPass(GRADE_SHADER);
+      grade.uniforms.caAmount.value = q.ca;
+      this.grade = grade;
+      this._applyGrade();
+      return;
+    }
 
     const rt = new THREE.WebGLRenderTarget(this.width * pr, this.height * pr, {
       type: THREE.HalfFloatType,
@@ -653,9 +727,26 @@ export class GameRenderer {
   // --------------------------------------------------------------- API
   setQuality(name) {
     if (!QUALITY[name]) return;
-    const oldShadow = this.q.shadowType;
     this.qualityName = name;
-    this.q = QUALITY[name];
+    this._applyQuality();
+  }
+
+  /**
+   * Wave 18: go to a step of the graphics ladder (core/gpu GRAPHICS_STEPS): the quality it allows, the shadow maps, the
+   * composer (none on safe) and the glass of the fleet are made over. Returns false when nothing changed.
+   */
+  setStep(step) {
+    if (!GRAPHICS_STEPS.includes(step) || step === this.step) return false;
+    this.step = step;
+    this._applyQuality();
+    this._syncGlass();
+    return true;
+  }
+
+  /** The preset of the chosen quality at the current step: shadow maps, the composer; see setQuality and setStep. */
+  _applyQuality() {
+    const oldShadow = this.q.shadowType;
+    this.q = qualityAt(this.step, this.qualityName);
     this.renderer.shadowMap.type = this.q.shadowType === 'basic' ? THREE.BasicShadowMap : THREE.PCFShadowMap;
     if (oldShadow !== this.q.shadowType) {
       this.scene.traverse((o) => {
@@ -694,8 +785,10 @@ export class GameRenderer {
     this.pr = pr;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(this.width, this.height);
-    this.composer.setPixelRatio(pr);
-    this.composer.setSize(this.width, this.height);
+    if (this.composer) {
+      this.composer.setPixelRatio(pr);
+      this.composer.setSize(this.width, this.height);
+    }
     this.csm.updateFrustums();
   }
 
@@ -782,6 +875,7 @@ varying float vMacroUp;`)
             }`);
       }
     };
+    this._baseHook.set(m, m.onBeforeCompile);
     m.needsUpdate = true;
   }
 
@@ -789,8 +883,44 @@ varying float vMacroUp;`)
   prepareScene() {
     this.scene.traverse((o) => {
       if (!o.material) return;
-      for (const m of Array.isArray(o.material) ? o.material : [o.material]) this.prepareMaterial(m);
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        this.prepareMaterial(m);
+        if (this.step === 'safe') this._glassHook(m, true);
+      }
     });
+  }
+
+  /**
+   * The glass of the fleet (world/fleet/materials.js fleetGlass) adds a Fresnel term to its shader in its own
+   * onBeforeCompile. The safe step draws it with the hook that prepareMaterial gave it, which is the stock shader with the
+   * cascades: nothing of the glass's own. The material file stays as it is; the renderer swaps the hook and the cache key.
+   * Every other step gives it back. Called for every material of the scene (the new ones come with prepareScene).
+   */
+  _syncGlass() {
+    const plain = this.step === 'safe';
+    this.scene.traverse((o) => {
+      if (!o.material) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) this._glassHook(m, plain);
+    });
+  }
+
+  _glassHook(m, plain) {
+    if (!m || m.name !== 'fleetGlass') return;
+    const kept = this._glassKept.get(m);
+    if (plain && !kept) {
+      const base = this._baseHook.get(m);
+      if (!base) return;                       // not prepared yet; prepareScene comes back to it
+      const key = m.customProgramCacheKey;
+      this._glassKept.set(m, { hook: m.onBeforeCompile, key });
+      m.onBeforeCompile = base;
+      m.customProgramCacheKey = () => key.call(m) + '+plain';
+      m.needsUpdate = true;
+    } else if (!plain && kept) {
+      m.onBeforeCompile = kept.hook;
+      m.customProgramCacheKey = kept.key;
+      this._glassKept.delete(m);
+      m.needsUpdate = true;
+    }
   }
 
   /** The cascaded sun: one directional light per cascade, all with the same direction. */
@@ -819,6 +949,7 @@ varying float vMacroUp;`)
    * when it fails. The cascades are borrowed for the shot and given back to the player's camera.
    */
   renderTopDown(half, size = 1024) {
+    if (!this.caps.float || this.contextLost) return null;   // nothing to draw into: the maps show the footprints
     const r = this.renderer, scene = this.scene, csm = this.csm;
     if (!this.atm) this.applyAtmosphere('block');
     const fog = scene.fog, density = fog ? fog.density : 0;
@@ -850,7 +981,8 @@ varying float vMacroUp;`)
       csm.updateFrustums();
       csm.update();
       r.shadowMap.needsUpdate = true;
-      rtScene = new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, samples: 4 });
+      // multisampling of a half float target is one of the things a phone may do badly: only on the full step
+      rtScene = new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, samples: this.step === 'full' ? 4 : 0 });
       rtOut = new THREE.WebGLRenderTarget(size, size, { type: THREE.UnsignedByteType });
       r.setRenderTarget(rtScene);
       r.clear();
@@ -898,7 +1030,7 @@ varying float vMacroUp;`)
    */
   buildShelter(world, size = SHELTER_SIZE) {
     const weather = this.weather;
-    if (!weather || weather.kind === 'none' || !world || !world.chunkGroup) return false;
+    if (!weather || weather.kind === 'none' || !world || !world.chunkGroup || !this.caps.float || this.contextLost) return false;
     this.clearShelter();
     const r = this.renderer;
     const chunks = world.chunkGroup, parent = chunks.parent;
@@ -1007,7 +1139,55 @@ varying float vMacroUp;`)
     if (this.weather) this.weather.update(dt, this.camera);
     this.csm.update();
     this.renderer.shadowMap.needsUpdate = true;
-    this.composer.render(dt);
+    if (this.step === 'safe') this._renderDirect();
+    else this.composer.render(dt);
+  }
+
+  /**
+   * The safe step: the scene, then the weapon over it with a fresh depth, drawn straight to the canvas. Tone mapping and
+   * the sRGB output are the renderer's own and apply to what is drawn on the canvas; the grade (vignette, grain, damage)
+   * is not drawn.
+   */
+  _renderDirect() {
+    const r = this.renderer;
+    r.setRenderTarget(null);
+    r.render(this.scene, this.camera);
+    const clear = r.autoClear;
+    r.autoClear = false;
+    r.clearDepth();
+    r.render(this.viewScene, this.viewCamera);
+    r.autoClear = clear;
+  }
+
+  /**
+   * Nine probes of the picture on the canvas: the largest of r, g, b (0..255) at each point of core/gpu probeGrid; with
+   * `dense` the second look, PROBE.dense columns x rows points. Without preserveDrawingBuffer the canvas can be read only in
+   * the task that drew it, so the game calls this right after render(). [] when the context is lost (nothing to read).
+   */
+  probeFrame({ dense = false } = {}) {
+    const gl = this.renderer.getContext();
+    if (this.contextLost || !gl || gl.isContextLost()) return [];
+    this.renderer.setRenderTarget(null);
+    const px = this._probePx || (this._probePx = new Uint8Array(4));
+    const out = [];
+    const grid = dense ? probeGrid(gl.drawingBufferWidth, gl.drawingBufferHeight, PROBE.dense.cols, PROBE.dense.rows) : probeGrid(gl.drawingBufferWidth, gl.drawingBufferHeight);
+    for (const { x, y } of grid) {
+      gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      out.push(Math.max(px[0], px[1], px[2]));
+    }
+    return out;
+  }
+
+  /**
+   * After the context came back: what was drawn once and kept in video memory is gone (the sky cube and the image based
+   * light, the roof map of the weather), and so is every program, texture and buffer, which three makes again as they are
+   * used. Draw the baked things again and compile what the scene needs; `world` is the level on screen.
+   */
+  rebake(world) {
+    if (this.atm) this._buildEnvironment(this.atm);
+    this.clearShelter();
+    if (world) this.buildShelter(world);
+    this.renderer.compile(this.scene, this.camera);
   }
 }
 

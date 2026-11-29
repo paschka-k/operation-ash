@@ -149,6 +149,7 @@ export class HUD {
         <label class="row chk"><input type="checkbox" id="s-inv"><span class="only-kbm" data-t="invertY"></span><span class="only-touch" data-t="invertYTouch"></span></label>
         <label class="row chk"><input type="checkbox" id="s-fps"><span class="only-kbm" data-t="showFps"></span><span class="only-touch" data-t="showFpsTouch"></span></label>
         <label class="row chk" id="row-scans"><input type="checkbox" id="s-scans"><span data-t="scans"></span></label>
+        <label class="row chk"><input type="checkbox" id="s-safe"><span data-t="safeGfx"></span></label>
         <label class="row"><span data-t="radarEnemies"></span><select id="s-renemy"><option value="fired" data-t="re_fired"></option><option value="all" data-t="re_all"></option></select></label>
         <label class="row pad-set"><span data-t="padSens"></span><input type="range" id="s-psens" min="0.3" max="3" step="0.05"><output id="o-psens"></output></label>
         <label class="row chk pad-set"><input type="checkbox" id="s-pinv"><span data-t="padInvertY"></span></label>
@@ -240,6 +241,7 @@ export class HUD {
     q('s-inv').addEventListener('change', (e) => { s.invertY = e.target.checked; g.saveSettings(); });
     q('s-fps').addEventListener('change', (e) => { s.showFps = e.target.checked; g.saveSettings(); });
     q('s-scans').addEventListener('change', (e) => { s.scans = e.target.checked; s.scansChosen = true; g.saveSettings(); });
+    q('s-safe').addEventListener('change', (e) => g.setSafeGraphics(e.target.checked));   // wave 18: the graphics ladder, core/gpu.js
     // wave 11: map markers, gamepad, key bindings
     q('s-renemy').addEventListener('change', (e) => { s.radarEnemies = e.target.value; g.saveSettings(); });
     bind('s-psens', 'o-psens', 'padSens', (v) => v.toFixed(2));
@@ -267,6 +269,7 @@ export class HUD {
     q('s-fps').checked = s.showFps;
     q('s-scans').checked = this.game.scansWanted ? this.game.scansWanted() : s.scans !== false;   // a touch device starts without them
     q('row-scans').style.display = this.game.scansFound ? '' : 'none';   // a build without scans has nothing to switch
+    q('s-safe').checked = this.game.gr ? this.game.gr.step === 'safe' : !!s.safe;   // the step in use: an automatic step down shows too
     q('s-renemy').value = s.radarEnemies === 'all' ? 'all' : 'fired';
     q('s-tsens').value = s.touchSens; q('o-tsens').textContent = (+s.touchSens || 1).toFixed(2);
     q('s-touch').value = s.touchMode || 'auto';
