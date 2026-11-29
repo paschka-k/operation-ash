@@ -148,8 +148,9 @@ const BUS = (c) => Math.abs(c.minY - 0.4) < 1e-9 && Math.abs(c.maxY - 2.7) < 1e-
 function buildBlock() {
   const noop = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : noop), apply: () => noop, set: () => true });
   const empty = new Proxy({}, { get: () => null });
+  const fires = [];       // every fire World._places lights: what the game's fx.fire is asked for
   const game = {
-    gr: { scene: new THREE.Scene(), swapForAO() {} }, textures: new Proxy({}, { get: () => empty }), fx: { fire() {} },
+    gr: { scene: new THREE.Scene(), swapForAO() {} }, textures: new Proxy({}, { get: () => empty }), fx: { fire(x, y, z, size) { fires.push({ x, y, z, size }); } },
     props: {
       crates: [], barrels: [],
       canPlace(x, z, r) { return Props.prototype.canPlace.call(this, x, z, r); },    // the game's own rule
@@ -182,7 +183,7 @@ function buildBlock() {
     const rng = world.rng;
     world.rng = () => { calls++; return rng(); };
     world.build();
-    return { world, game, calls, spots, parkingBoxes };
+    return { world, game, calls, spots, parkingBoxes, fires };
   } finally {
     Object.assign(World.prototype, keep);
     if (doc === undefined) delete globalThis.document; else globalThis.document = doc;
@@ -195,6 +196,25 @@ const block = () => built || (built = buildBlock());
 test('fit: the block spends the same 30057 calls of world.rng as before the colliders took their models\' size', () => {
   const { calls } = block();
   assert.equal(calls, BLOCK_RNG_CALLS);
+});
+
+/** How far, metres, the point (x, z) is from the plan of a body: 0 inside it. */
+const outsideBy = (body, x, z) => Math.hypot(Math.max(body.x0 - x, 0, x - body.x1), Math.max(body.z0 - z, 0, z - body.z1));
+
+test('fit: no fire burns on a wreck that has not burnt (wave 18, story 34), and the two burnt-out street cars keep theirs: by the fires World._places lights, not by a stub', () => {
+  const { spots, fires } = block();
+  assert.ok(fires.length >= 3, 'the fires of the block were recorded: ' + fires.length);
+  const wrecks = spots.filter((s) => s.state === 'wrecked'), burnt = spots.filter((s) => s.state === 'burnt');
+  assert.equal(wrecks.length, 1, 'the block has one wreck that has not burnt');
+  assert.equal(burnt.length, 2, 'and two burnt-out street cars');
+  for (const w of wrecks) {
+    const body = bodyAt(w.id, w.x, w.z, w.yaw);
+    for (const f of fires) assert.ok(outsideBy(body, f.x, f.z) > 0.3, `a fire at ${f.x}, ${f.z} burns on the wreck ${w.id} at ${w.x}, ${w.z} (${outsideBy(body, f.x, f.z).toFixed(2)} m from its body)`);
+  }
+  for (const b of burnt) {
+    const body = bodyAt(b.id, b.x, b.z, b.yaw);
+    assert.ok(fires.some((f) => outsideBy(body, f.x, f.z) <= 0.3), `the burnt-out ${b.id} at ${b.x}, ${b.z} has its fire`);
+  }
 });
 
 test('fit: the eight street cars of the block have the collider of their model, 0.9 m high', () => {
@@ -455,4 +475,40 @@ test('cabin: the list of the cars of the block in tools/fleet-stats.mjs (which c
   }
   assert.deepEqual(spots.map((s) => s.state).sort(), ['burnt', 'burnt', 'parked', 'parked', 'parked', 'parked', 'parked', 'wrecked'], 'two burnt out, one wreck that has not burnt, five whole');
   assert.deepEqual(BLOCK.slice(9), PARKING, 'the six parking places are PARKING itself');
+});
+
+// ---- wave 18: what the notes of 1.8.0 say of the cabin box (tests/core/releases.test.mjs holds the text to these numbers)
+
+/** The body of a model without its wheels and mirrors, and its glass, as meshes a ray can meet from both sides. */
+function bodyMeshes(id) {
+  const out = variantOf(id), n = out.geometry.attributes.position.count - (out.wheelTris + out.mirrorTris) * 3, g = out.geometry.clone();
+  g.setDrawRange(0, n);
+  const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  return [new THREE.Mesh(g, mat), ...(out.glass ? [new THREE.Mesh(out.glass, mat)] : [])];
+}
+/** x where a ray at height y along the middle of a model, going `dir` (-1: from the front to the rear), first meets its body or its glass; null when it meets nothing. */
+function firstHitX(meshes, y, dir) {
+  const rc = new THREE.Raycaster(new THREE.Vector3(-dir * 8, y, 0), new THREE.Vector3(dir, 0, 0), 0, 20), hit = rc.intersectObjects(meshes, false);
+  return hit.length ? hit[0].point.x : null;
+}
+
+test('cabin: the faces of the box are straight and the windscreen is raked, so a bullet can stop in the air: 0.26 to 0.65 m before the windscreen at 1.2 m, up to 1 m behind a roadster, and the hood and the boot lid are outside the box', () => {
+  // the five saloons and crossovers (the van has boxes of its own up there); the air between the front face of the box (x1, the foot of the windscreen) and the glass
+  const front = ['model3', 'modelS', 'modelX', 'modelY', 'cyber3'].map((id) => CABIN_BOX[id].x1 - firstHitX(bodyMeshes(id), 1.2, -1));
+  assert.ok(Math.abs(Math.min(...front) - 0.26) <= 0.01 && Math.abs(Math.max(...front) - 0.65) <= 0.01, 'before the windscreen at 1.2 m: ' + front.map((n) => n.toFixed(3)));
+  // the three roadsters: the air between the rear face of the box (x0) and the first thing behind it, the most over the heights of the cockpit
+  const rear = ['roadster08', 'roadster17', 'roadster26'].map((id) => {
+    const c = CABIN_BOX[id], meshes = bodyMeshes(id);
+    let most = 0;
+    for (let y = COLLIDER_H + 0.02; y < c.top; y += 0.02) { const x = firstHitX(meshes, y, 1); if (x !== null) most = Math.max(most, x - c.x0); }
+    return most;
+  });
+  assert.ok(Math.max(...rear) <= 1.0 && Math.max(...rear) >= 0.9, 'behind the roadsters: ' + rear.map((n) => n.toFixed(3)));
+  // the hood and the boot lid of the saloons that have no box of their own up there rise above 0.9 m outside the cabin box: a bullet over them is not stopped
+  for (const id of ['modelX', 'modelY', 'cyber3']) {
+    const c = CABIN_BOX[id], out = variantOf(id), P = out.geometry.attributes.position.array, n = out.geometry.attributes.position.count - (out.wheelTris + out.mirrorTris) * 3;
+    let top = 0;
+    for (let i = 0; i < n; i++) if (P[i * 3] > c.x1 + 0.02 || P[i * 3] < c.x0 - 0.02) top = Math.max(top, P[i * 3 + 1]);
+    assert.ok(top > 1.0, `${id}: the body outside the box reaches ${top.toFixed(3)} m`);
+  }
 });

@@ -9,8 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { test, assert } from '../harness.mjs';
 import { FLEET, FLEET_BUDGET } from '../../src/core/fleet.js';
 import { MAP_IDS } from '../../src/core/maps.js';
-import { collectStats, checkBudget, measureMap } from '../../tools/fleet-stats.mjs';
+import { collectStats, checkBudget, measureMap, variantOf } from '../../tools/fleet-stats.mjs';
 import { generateLayout, vehicleLook } from '../../src/core/mapgen.js';
+import { RELEASES } from '../../src/core/releases.js';
+import { t, setLang, getLang } from '../../src/config.js';
 
 const STATS = collectStats();
 const copy = (o) => JSON.parse(JSON.stringify(o));
@@ -190,11 +192,76 @@ test('budget: the memory of the vertices counts 56 bytes a vertex, both levels k
   const night = STATS.maps.find((m) => m.id === 'night');
   assert.equal(night.bytes, (night.tris + night.far) * 3 * FLEET_BUDGET.bytesPerVertex, 'position, normal, colour, surf, uv: 14 floats, no indices; the near level and the far one');
   assert.ok(night.bytes <= 22.32e6, 'the night map: ' + night.bytes + ' bytes against 22.3 MB');
-  // the ceiling itself, which the measure is held to (a test above), is under it too: 1.7.0 had 22.3 MB of one level, 1.8.0 has two levels in 22.3
+  // the ceiling itself, which the measure is held to (a test above), is under it too. 22.3 MB was the ceiling of 1.7.0 on the night map (the base of 1.6.0, 132808 triangles of one
+  // level, left in place), not what 1.7.0 used: that was 17.9 MB. 1.8.0 keeps two levels in 19.9 MB and lowers the ceiling to 21.9 (the test below holds the notes to these numbers)
   for (const [id, b] of Object.entries(FLEET_BUDGET.map)) assert.ok((b.tris + b.far) * 3 * FLEET_BUDGET.bytesPerVertex <= 22.32e6, id + ': the ceiling of its memory is 22.3 MB at most');
   const fat = tight();                                 // as big as the measure, so that the byte count alone can trip it (the wheels of task 02 left the fleet far under the base)
   fat.bytesPerVertex = 55;                              // the vertices got a byte fatter than the budget knows
   assert.ok(checkBudget(STATS, fat).some((s) => s.includes('vertex memory')));
+});
+
+/** A string of the game's interface in one language (the language of the game is restored). */
+function inGame(lang, key) {
+  const was = getLang();
+  setLang(lang);
+  try { return t(key); } finally { setLang(was); }
+}
+const record180 = () => RELEASES.find((r) => r.version === '1.8.0');
+const mb = (bytes) => (bytes / 1e6).toFixed(1);
+
+test('budget: the notes of 1.8.0 name the memory of the vertices as it grew from the 1.7.0 the record of 1.7.0 gives, and the ceiling of 22.3 MB on its own, in both languages', () => {
+  // 1.7.0 kept one level: the triangles its record prints (tests/core/releases.test.mjs holds the record of 1.7.0 to them), 56 bytes a vertex, no indices
+  const WAS = { block: 88920, night: 106826 }, WAS_CEILING_NIGHT = 132808;
+  const was = (id) => WAS[id] * 3 * FLEET_BUDGET.bytesPerVertex, now = (id) => STATS.maps.find((m) => m.id === id).bytes;
+  // the figures worked out by hand from `npm run fleet` (night 17.9 -> 19.9, block 14.9 -> 17.2) and the ceiling of 1.7.0
+  assert.deepEqual(['night', 'block'].map((id) => [mb(was(id)), mb(now(id)), mb(now(id) - was(id))]), [['17.9', '19.9', '2.0'], ['14.9', '17.2', '2.3']]);
+  assert.equal(mb(WAS_CEILING_NIGHT * 3 * FLEET_BUDGET.bytesPerVertex), '22.3');
+  const b = FLEET_BUDGET.map.night, budgetNow = mb((b.tris + b.far) * 3 * FLEET_BUDGET.bytesPerVertex);
+  assert.equal(budgetNow, '21.9', 'the budget of the night map now');
+  const rec = record180();
+  const ru = rec.notes.ru.find((s) => s.startsWith('Игра не тяжелее')), en = rec.notes.en.find((s) => s.startsWith('The game is not heavier'));
+  assert.ok(ru && en, 'the note of the weight');
+  const comma = (s) => s.replace('.', ',');
+  const grew = (id) => [mb(was(id)), mb(now(id)), mb(now(id) - was(id))];
+  const [nw, nn, ng] = grew('night'), [bw, bn, bg] = grew('block');
+  const ruLine = (name, [w, n, g]) => `на «${name}» с ${comma(w)} до ${comma(n)} МБ (на ${comma(g)} МБ больше)`;
+  assert.ok(ru.includes(ruLine('Ночном центре', [nw, nn, ng])), 'ru: the night map');
+  assert.ok(ru.includes(ruLine('Квартале', [bw, bn, bg])), 'ru: the block');
+  assert.ok(ru.includes(`Потолок памяти на ночной карте, ${comma(mb(WAS_CEILING_NIGHT * 3 * FLEET_BUDGET.bytesPerVertex))} МБ, не пройден: бюджет парка для неё теперь ${comma(budgetNow)} МБ, занято ${comma(nn)} МБ.`), 'ru: the ceiling');
+  const enLine = (name, [w, n, g]) => `on "${name}" from ${w} to ${n} MB (${g} MB more)`;
+  assert.ok(en.includes(enLine(inGame('en', 'map_night'), [nw, nn, ng])), 'en: the night map');
+  assert.ok(en.includes(enLine(inGame('en', 'map_block'), [bw, bn, bg])), 'en: the block');
+  assert.ok(en.includes(`The ceiling of the memory on the night map, ${mb(WAS_CEILING_NIGHT * 3 * FLEET_BUDGET.bytesPerVertex)} MB, is not passed: the budget of the fleet for it is ${budgetNow} MB now and ${nn} MB is used.`), 'en: the ceiling');
+  // the note no longer says the game got lighter than it was in the memory: the old claim "about 20 MB, under the 22.3 it was" is gone
+  assert.ok(!/меньше прежних|under the 22\.3/.test(ru + ' ' + en), 'no "under the 22.3 it was"');
+  // and the README says the same, with the same figures (it is the text of the current release)
+  const readme = fs.readFileSync(fileURLToPath(new URL('../../README.md', import.meta.url)), 'utf8');
+  const readmeLine = (name, [w, n, g]) => `"${name}" from ${w} to about ${n} MB (${g} MB more)`;
+  assert.ok(readme.includes(readmeLine(inGame('en', 'map_night'), [nw, nn, ng])), 'README: the night map');
+  assert.ok(readme.includes(readmeLine(inGame('en', 'map_block'), [bw, bn, bg])), 'README: the block');
+  assert.ok(readme.includes(`the ceiling of ${mb(WAS_CEILING_NIGHT * 3 * FLEET_BUDGET.bytesPerVertex)} MB on the night map is not passed (the budget for it is ${budgetNow} MB now)`), 'README: the ceiling');
+  assert.ok(!/under the 22\.3 MB they were|about 20 MB/.test(readme), 'README: no "about 20 MB, under the 22.3 MB they were"');
+});
+
+test('budget: the cheaper body of a burnt car in the notes of 1.8.0 is the measured share, rounded: the body of a burnt car without its wheels against the one of 1.7.0, 13 models', () => {
+  // the burnt-out body without wheels, in triangles, as 1.7.0 built it (tests/tools/golden/body.json at 54f472b: verts / 3)
+  const WAS = {
+    semi: 2836, roadster08: 4764, roadster17: 4496, roadster26: 5394, model3: 4880, modelS: 4900, modelX: 5144, modelY: 4756,
+    badger: 4164, cyberbus: 4376, cyber3: 4608, cyberroadster: 4880, cybertruck: 4864,
+  };
+  assert.deepEqual(Object.keys(WAS), FLEET.map((v) => v.id));
+  const shares = FLEET.map((v) => {
+    const out = variantOf(v.id, 'burnt');
+    return 1 - (out.geometry.attributes.position.count / 3 - out.wheelTris) / WAS[v.id];
+  });
+  const lo = Math.min(...shares) * 100, hi = Math.max(...shares) * 100;
+  assert.equal(lo.toFixed(1), '31.5');
+  assert.equal(hi.toFixed(1), '45.2');
+  const rec = record180(), a = Math.round(lo), z = Math.round(hi);
+  assert.deepEqual([a, z], [32, 45]);
+  assert.ok(rec.notes.ru.join(' ').includes(`на ${a}-${z} % дешевле`), 'ru notes');
+  assert.ok(rec.notes.en.join(' ').includes(`${a} to ${z} % cheaper`), 'en notes');
+  assert.ok(rec.changes.changed.join(' ').includes(`${a} to ${z} % cheaper`), 'the changelog');
 });
 
 test('budget: npm run fleet prints its tables and exits 0 within the budget', () => {

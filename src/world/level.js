@@ -1214,7 +1214,7 @@ export class World {
     this.sandbags(4.5, 8.4, 2.6, false);
     this.sandbags(-12, -2.6, 3, true);
     this.sandbags(12, 2.6, 3, true);
-    // wave 15: the same spots and colliders, drawn as models of the set (fires burn on three of them)
+    // wave 15: the same spots and colliders, drawn as models of the set (fires burn on two of them: the burnt-out ones; the blue wreck at 20, 4.2 has not burnt)
     this.car(-9, 3.4, 0, m.metalChar, { id: 'model3', state: 'burnt' });
     this.coveredCar(9.5, -3.2, 0, m.metalGray, { id: 'modelY', paint: 'white', flip: true });
     this.car(2.6, 12.5, Math.PI / 2, m.metalChar, { id: 'roadster17', state: 'parked', paint: 'red', flip: true });
@@ -1310,8 +1310,8 @@ export class World {
       props.addBarrel(x, z, expl);
       if (this.rng() < 0.4 && props.canPlace(x + 0.8, z + 0.3, 0.4)) props.addBarrel(x + 0.75, z + 0.35, true);
     }
-    // fires for atmosphere
-    const fires = [[-9, 3.4, 1.2, 0.8], [-3.2, -12, 1.2, 0.8], [27, 25, 1.0, 0.9], [-26, -24, 1.0, 0.9], [20, 4.2, 1.1, 0.9]];
+    // fires for atmosphere: two on the burnt-out cars, two elsewhere; none on the wreck that has not burnt (wave 18, story 34)
+    const fires = [[-9, 3.4, 1.2, 0.8], [-3.2, -12, 1.2, 0.8], [27, 25, 1.0, 0.9], [-26, -24, 1.0, 0.9]];
     fires.forEach(([x, z, y, s], i) => {
       this.game.fx.fire(x, y, z, s, -1, i < 2);
     });

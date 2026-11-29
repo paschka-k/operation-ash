@@ -134,6 +134,15 @@ test('releases: the note on the invisible box holds the numbers the tests hold: 
   for (const re of [/by 1 cm at most/, /a burnt one by 2 cm/, /up to 5 cm/, /tractor/, /van/, /pickup/]) assert.match(box, re, 'README: ' + re);
 });
 
+test('releases: the README says of the upper box what the notes of 1.8.0 say: the roof and the windows, a face coarser than the cabin, the bonnet and the boot lid outside it', () => {
+  // the numbers are the ones tests/tools/fleet-fit.test.mjs measures (0.26 to 0.65 m before the windscreen at 1.2 m, up to 1 m behind a roadster)
+  const readme = read('README.md'), box = readme.slice(readme.indexOf('- Boxes:'), readme.indexOf('The cost is written down'));
+  assert.ok(box.length > 200, 'the Boxes paragraph was found');
+  assert.ok(box.includes('a shot at the roof or the windows hits the car'), 'the roof and the windows');
+  assert.ok(!/or the bonnet|the bonnet hits/.test(box), 'no promise of a shot at the bonnet');
+  for (const re of [/coarser than the cabin/, /0\.26 to 0\.65 m of air before the windscreen at 1\.2 m/, /up to 1 m behind the cabin of a roadster/, /stops in the air/, /bonnet and the boot lid are not in it/]) assert.match(box, re, 'README: ' + re);
+});
+
 test('releases: 1.7.0 carries over what 1.6.0 said was rough about the phone, as it is still true', () => {
   const known = byVersion('1.7.0').known;
   const has = (lang, ...res) => known.some((k) => res.every((re) => re.test(k[lang])));
@@ -194,6 +203,40 @@ test('releases: every record has both languages, notes and at least one change',
     for (const k of r.known) assert.ok(k.ru && k.en, r.version + ' known');
   }
   assert.ok(RELEASES[0].known.length >= 2, 'the current release is honest about what is rough');
+});
+
+/** Every string of a record with its path: titles, notes, changes, known. */
+function* stringsOf(v, path = '') {
+  if (typeof v === 'string') yield [path, v];
+  else if (Array.isArray(v)) for (let i = 0; i < v.length; i++) yield* stringsOf(v[i], path + '[' + i + ']');
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) yield* stringsOf(x, path + '.' + k);
+}
+/** Any character below 0x20 but the line feed: a tab or a bell that an unescaped backslash in a JS string leaves in the text. */
+const CONTROL = /[\x00-\x09\x0b-\x1f]/;
+
+test('releases: no string of any record has a control character but the line feed (a backslash t in a JS string is a tab)', () => {
+  // the check itself: it sees the tab that `\tools` makes, a carriage return, a bell and the end of the range, and passes a line feed and a backslash that is written twice
+  for (const bad of ['a\tb', 'a\rb', 'a\x07b', 'a\x00b', 'a\x1fb', 'a\x08b']) assert.ok(CONTROL.test(bad), 'the check misses ' + JSON.stringify(bad));
+  for (const ok of ['a\nb', 'C:\\tools\\play', ' ~ ', '«Квартал» · —']) assert.ok(!CONTROL.test(ok), 'the check flags ' + JSON.stringify(ok));
+  let n = 0;
+  for (const r of RELEASES) {
+    for (const [path, str] of stringsOf(r, r.version)) {
+      n++;
+      assert.ok(!CONTROL.test(str), path + ' has a control character at ' + str.search(CONTROL) + ': ' + JSON.stringify(str.slice(Math.max(0, str.search(CONTROL) - 20), str.search(CONTROL) + 20)));
+    }
+  }
+  assert.ok(n > 300, 'the strings were read: ' + n);
+  // and the two generated files carry none either
+  for (const f of ['CHANGELOG.md', 'RELEASE_NOTES.md']) assert.ok(!CONTROL.test(read(f)), f + ' has a control character at ' + read(f).search(CONTROL));
+});
+
+test('releases: 1.8.0 shows the command that starts the launcher from any folder with its backslashes, in both languages and in the generated notes', () => {
+  const rec = byVersion('1.8.0');
+  const ru = rec.notes.ru.find((s) => s.startsWith('Запуск на Windows')), en = rec.notes.en.find((s) => s.startsWith('Launch on Windows'));
+  // in this file '\\' is one backslash: the text reads node "<game folder>\tools\play.mjs"
+  assert.ok(ru.includes('node "<папка игры>\\tools\\play.mjs"'), 'ru: the command');
+  assert.ok(en.includes('node "<game folder>\\tools\\play.mjs"'), 'en: the command');
+  assert.ok(read('RELEASE_NOTES.md').includes('node "<game folder>\\tools\\play.mjs"'), 'the generated notes show it');
 });
 
 test('releases: the changelog groups changes by section, skips empty ones and marks the current release', () => {
@@ -299,9 +342,15 @@ test('releases: 1.8.0 says what was not checked or not done, as the tasks report
   // the brakes of the covered wheels show through the slots
   assert.ok(has('ru', /Тормоза у закрытых колёс/, /прорези/), 'ru: the brakes');
   assert.ok(has('en', /brakes of the covered wheels/, /slots/), 'en: the brakes');
-  // the specular reflection of the environment is repaired for the cars only, and the rest is noticed, not fixed
-  assert.ok(has('ru', /блик окружения починен только у машин/, /dfg/, /замечено, не исправлено/), 'ru: the reflection');
-  assert.ok(has('en', /reflection of the environment is repaired only for the cars/, /dfg/, /noticed, not fixed/), 'en: the reflection');
+  // the mirror-like light from the surroundings and the glint of the sun are zero for every material of the game but the weapon in the hand; the cause is named
+  // (the copy of the lights chunk of the cascaded shadows) and the repair is left for a round of its own; the cars got the reflection of the surroundings back, the glint of the sun on their lacquer is still zero
+  assert.ok(has('ru', /зеркальное освещение окружением и прямой блик солнца равны нулю у всех материалов игры, кроме оружия в руках/, /_csmBegin/, /src\/render\/pipeline\.js/, /material\.dfg/, /multiScatteringCompensation/,
+    /у машин восстановлено только отражение окружения/, /блик солнца на лаке остаётся нулевым/, /отдельным заходом/), 'ru: the reflection');
+  assert.ok(has('en', /mirror-like light from the surroundings and the direct glint of the sun are zero for every material of the game except the weapon in the hand/, /_csmBegin/, /src\/render\/pipeline\.js/, /material\.dfg/, /multiScatteringCompensation/,
+    /only the reflection of the surroundings is brought back/, /glint of the sun on the lacquer is still zero/, /separate round/), 'en: the reflection');
+  // the faces of the upper box are straight and the glass is raked: the air between them stops a bullet (tests/tools/fleet-fit.test.mjs measures the numbers)
+  assert.ok(has('ru', /Верхний ящик для пуль грубее кабины/, /0,26–0,65 м/, /до 1 м/, /останавливается в воздухе/), 'ru: the box is coarser than the cabin');
+  assert.ok(has('en', /upper box for bullets is coarser than the cabin/, /0\.26 to 0\.65 m/, /up to 1 m/, /stops in the air/), 'en: the box is coarser than the cabin');
   // the sound by ear, the phone by emulation
   assert.ok(has('ru', /Звук на слух не проверен/), 'ru: the sound');
   assert.ok(has('en', /sound was not checked by ear/), 'en: the sound');
@@ -312,14 +361,23 @@ test('releases: 1.8.0 says what was not checked or not done, as the tasks report
 test('releases: the notes of 1.8.0 cover what the tasks built, nothing else: touch, short windows, the black frame and ?debug, launch on Windows, lettering, the cars, the roof, the wrecks, the level of detail', () => {
   const rec = byVersion('1.8.0');
   const want = {
-    ru: [/кнопке огня/, /Короткие окна/, /Чёрный кадр/, /\?debug/, /Запуск на Windows/, /Надписи на стенах/, /Машины, свет/, /выше 0,9 м/, /Разбитые, но не сгоревшие/, /Деталь по расстоянию/, /Игра не тяжелее/],
-    en: [/fire button/, /Short phone windows/, /Black frame/, /`\?debug`/, /Launch on Windows/, /lettering on walls/, /Cars, light/, /above 0\.9 m/, /Wrecked cars that have not burnt/, /Level of detail/, /game is not heavier/],
+    ru: [/кнопке огня/, /Короткие окна/, /Чёрный кадр/, /\?debug/, /Запуск на Windows/, /Надписи на стенах/, /Машины, свет/, /Пули попадают в крышу и стёкла/, /Разбитые, но не сгоревшие/, /Деталь по расстоянию/, /Игра не тяжелее/],
+    en: [/fire button/, /Short phone windows/, /Black frame/, /`\?debug`/, /Launch on Windows/, /lettering on walls/, /Cars, light/, /Bullets hit the roof and the windows/, /Wrecked cars that have not burnt/, /Level of detail/, /game is not heavier/],
   };
   for (const lang of ['ru', 'en']) {
     const text = rec.notes[lang].join('\n');
     for (const re of want[lang]) assert.match(text, re, lang + ' notes: ' + re);
     assert.equal(rec.notes[lang].length, want[lang].length - 1, lang + ': ten notes (the black frame is one of them, in two patterns)');
   }
+  // the upper box takes the roof and the windows: the bonnet and the boot lid are said to be outside it, and nowhere is a shot at the bonnet promised
+  const box = { ru: rec.notes.ru.find((s) => s.startsWith('Пули попадают')), en: rec.notes.en.find((s) => s.startsWith('Bullets hit')) };
+  assert.ok(box.ru.includes('Капот и багажник в ящик не входят') && box.en.includes('The bonnet and the boot lid are not in it'), 'the bonnet and the boot lid are outside the box');
+  assert.ok(!/капот[^.]*выше 0,9/i.test(box.ru) && !/bonnet[^.]*above 0\.9/i.test(box.en), 'no promise of a shot at the bonnet above 0.9 m');
+  const fixedCars = rec.changes.fixed.find((s) => s.startsWith('Cars:'));
+  assert.ok(/a bullet at the roof or the windows above 0\.9 m went through the car/.test(fixedCars) && !/bonnet above/.test(fixedCars), 'the changelog says the roof and the windows only');
+  // the cheaper body of a burnt car: the measured 31.5 to 45.2 % (tests/tools/fleet-budget.test.mjs computes it) is 32 to 45
+  assert.ok(rec.notes.ru.join(' ').includes('на 32-45 % дешевле') && rec.notes.en.join(' ').includes('32 to 45 % cheaper') && rec.changes.changed.join(' ').includes('32 to 45 % cheaper'), '32 to 45 %');
+  assert.ok(!/32-46|32 to 46/.test(JSON.stringify(rec)), 'no 46 %');
   // 191 of 220 sheets (task 02), 11 wrecked, 12 burnt, 10 whole on nine maps (task 05, D01)
   assert.ok(rec.notes.ru.join(' ').includes('из 220 листов на десяти картах 191') && rec.notes.en.join(' ').includes('of 220 sheets on the ten maps 191'), '191 of 220');
   assert.ok(rec.notes.ru.join(' ').includes('разбитых 11') && rec.notes.en.join(' ').includes('11 wrecked'), '11 wrecked');

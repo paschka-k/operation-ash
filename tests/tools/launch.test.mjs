@@ -159,12 +159,30 @@ function inTempFolder(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ash first run (test) '));
   try { return fn(dir); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-/** Runs a copy of play-windows.cmd in `dir` (line ends as asked) and answers `answer` to its question; what it printed. */
-function runCmd(dir, answer, { crlf = false, env = process.env } = {}) {
-  const src = fs.readFileSync(CMD, 'utf8').replace(/\r\n/g, '\n');
+/**
+ * Runs a copy of play-windows.cmd in `dir` (line ends as asked) and answers `answer` to its question; what it printed.
+ * `choiceExit`: the line that calls choice is replaced by `cmd /c exit <code>`, so that the script sees that code of choice (a keyboard gives choice
+ * only 1 for Y and 2 for N; its documentation says 0 for Ctrl+C or Ctrl+Break and 255 for an error). `exact`: no line end is sent after the answer.
+ */
+function runCmd(dir, answer, { crlf = false, env = process.env, choiceExit = null, exact = false } = {}) {
+  let src = fs.readFileSync(CMD, 'utf8').replace(/\r\n/g, '\n');
+  if (choiceExit !== null) {
+    assert.ok(src.includes('choice /c YN /n'), 'the script calls choice /c YN /n');
+    src = src.replace('choice /c YN /n', 'cmd /c exit ' + choiceExit);
+  }
   fs.writeFileSync(path.join(dir, 'play-windows.cmd'), crlf ? src.replace(/\n/g, '\r\n') : src);
-  const r = spawnSync('cmd.exe', ['/d', '/c', path.join(dir, 'play-windows.cmd')], { cwd: dir, input: answer + '\r\n', timeout: 60000, env });
+  const r = spawnSync('cmd.exe', ['/d', '/c', path.join(dir, 'play-windows.cmd')], { cwd: dir, input: exact ? answer : answer + '\r\n', timeout: 60000, env });
   return r.stdout.toString('utf8') + r.stderr.toString('utf8');
+}
+/** An npm of our own first on the PATH of the copy: it writes down how it was called and installs nothing. Returns the environment to run with. */
+function npmStandIn(dir) {
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'npm.cmd'), '@echo off\r\necho %*> "%CD%\\npm-called.txt"\r\n');
+  const env = { ...process.env };
+  const key = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH';
+  env[key] = bin + path.delimiter + env[key];
+  return env;
 }
 
 test('play-windows.cmd is plain ASCII: cmd.exe misreads a batch file with other bytes and Unix line ends', () => {
@@ -190,17 +208,34 @@ for (const [name, crlf] of [['Unix', false], ['Windows', true]]) {
 test('play-windows.cmd: on Y it runs npm install --omit=dev, and only then starts the launcher', () => {
   if (!onWindows) return;
   inTempFolder((dir) => {
-    // an npm of our own first on the PATH: it writes down how it was called and installs nothing
-    const bin = path.join(dir, 'bin');
-    fs.mkdirSync(bin);
-    fs.writeFileSync(path.join(bin, 'npm.cmd'), '@echo off\r\necho %*> "%CD%\\npm-called.txt"\r\n');
-    const env = { ...process.env };
-    const key = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH';
-    env[key] = bin + path.delimiter + env[key];
-    const out = runCmd(dir, 'Y', { env });
+    const out = runCmd(dir, 'Y', { env: npmStandIn(dir) });
     assert.equal(fs.readFileSync(path.join(dir, 'npm-called.txt'), 'utf8').trim(), 'install --omit=dev');
     assert.ok(out.includes('play.mjs'), 'the launcher is started after the install (it is not in this folder, so node says so): ' + out);
     assert.ok(!fs.existsSync(path.join(dir, 'node_modules')), 'the stand-in installed nothing');
+  });
+});
+
+// choice answers 1 to Y and 2 to N; anything else is no consent. Ctrl+C is 0 in its documentation and an error 255 (no answer to read gives it), and `if errorlevel 2` alone
+// (a refusal at 2 and up) let 0 through to the install: the install is for exactly 1.
+for (const code of [0, 3, 255]) {
+  test(`play-windows.cmd: choice that answers ${code} (neither Y nor N) is no consent: nothing is installed, the folder stays as it was, the launcher does not start`, () => {
+    if (!onWindows) return;
+    inTempFolder((dir) => {
+      const out = runCmd(dir, '', { env: npmStandIn(dir), choiceExit: code });
+      assert.ok(!fs.existsSync(path.join(dir, 'npm-called.txt')), 'npm was called with no Y: ' + out);
+      assert.ok(out.includes('dist\\game.html'), 'it offers the built file, as it does for N: ' + out);
+      assert.ok(!out.includes('play.mjs'), 'the launcher was not started: ' + out);
+      assert.deepEqual(fs.readdirSync(dir).sort(), ['bin', 'play-windows.cmd'], 'nothing was installed or written');
+    });
+  });
+}
+
+test('play-windows.cmd: choice that has no answer to read (a closed input) is no consent either, with the real choice', () => {
+  if (!onWindows) return;
+  inTempFolder((dir) => {
+    const out = runCmd(dir, '', { env: npmStandIn(dir), exact: true });
+    assert.ok(!fs.existsSync(path.join(dir, 'npm-called.txt')), 'npm was called with no answer: ' + out);
+    assert.ok(out.includes('dist\\game.html') && !out.includes('play.mjs'), out);
   });
 });
 

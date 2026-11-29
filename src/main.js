@@ -381,15 +381,25 @@ class Game {
    * and the call returns that promise; otherwise it starts at once.
    */
   startGame(opts = {}) {
-    if (this.switching) return this.switching.then(() => this.startGame(opts));
-    this.audio.init();
-    this.audio.resume();
-    this.input.releaseAll(); // nothing pressed on a menu screen may leak into the game
-    if (this.deathTimer) { clearTimeout(this.deathTimer); this.deathTimer = null; }
-    const map = this.director.newSeed(opts.seed);
-    // wave 18: a map that does not build falls back to the block inside switchMap; when even that fails, back to the menu
-    if (this.world.disposed || this.world.mapId !== map) return ensureMap(this, map).then(() => this._beginGame(opts), (e) => this._startFailed(e));
-    try { this._beginGame(opts); } catch (e) { this._startFailed(e); }
+    // a switch that is still running (and fails) must not leave this call with an unhandled rejection either
+    if (this.switching) return this.switching.then(() => this.startGame(opts)).catch((e) => this._startFailed(e));
+    try {
+      this.audio.init();
+      this.audio.resume();
+      this.input.releaseAll(); // nothing pressed on a menu screen may leak into the game
+      if (this.deathTimer) { clearTimeout(this.deathTimer); this.deathTimer = null; }
+      return this._onMap(this.director.newSeed(opts.seed), () => this._beginGame(opts));
+    } catch (e) { this._startFailed(e); }
+  }
+
+  /**
+   * Run `step` with `map` on screen: at once when it is, otherwise once switchMap has built it behind the loading screen (the call then returns that
+   * promise). Wave 18: a map that does not build falls back to the block inside switchMap; when even that fails, or when `step` itself throws, on either
+   * branch, the game goes back to the menu with the reason (_startFailed): the loading screen never stays up and no rejection goes unhandled.
+   */
+  _onMap(map, step) {
+    if (this.world.disposed || this.world.mapId !== map) return ensureMap(this, map).then(() => step()).catch((e) => this._startFailed(e));
+    try { step(); } catch (e) { this._startFailed(e); }
   }
 
   _beginGame(opts) {
@@ -468,12 +478,12 @@ class Game {
    */
   leaveShop() {
     if (this.state !== 'shop' || this.switching) return;
-    this.director.leaveShop();
-    this.shop.close();
-    this.input.releaseAll();
-    const map = this.director.core.map || 'block';
-    if (this.world.mapId !== map) return ensureMap(this, map).then(() => this._toBattle(), (e) => this._startFailed(e));
-    this._toBattle();
+    try {
+      this.director.leaveShop();
+      this.shop.close();
+      this.input.releaseAll();
+      return this._onMap(this.director.core.map || 'block', () => this._toBattle());
+    } catch (e) { this._startFailed(e); }
   }
 
   _toBattle() {
@@ -491,13 +501,13 @@ class Game {
   /** "Revive at wave N": the scene is cleared, the checkpoint of that wave comes back and the wave starts again. */
   revive() {
     if (this.state !== 'dead' || !this.director.core.checkpoint || this.switching) return;
-    if (this.deathTimer) { clearTimeout(this.deathTimer); this.deathTimer = null; }
-    this.audio.resume();
-    this.input.releaseAll();
-    // wave 15: the wave of death is fought again on its own map (the checkpoint's)
-    const map = this.director.core.checkpoint.map || 'block';
-    if (this.world.mapId !== map) return ensureMap(this, map).then(() => this._revive(), (e) => this._startFailed(e));
-    this._revive();
+    try {
+      if (this.deathTimer) { clearTimeout(this.deathTimer); this.deathTimer = null; }
+      this.audio.resume();
+      this.input.releaseAll();
+      // wave 15: the wave of death is fought again on its own map (the checkpoint's)
+      return this._onMap(this.director.core.checkpoint.map || 'block', () => this._revive());
+    } catch (e) { this._startFailed(e); }
   }
 
   _revive() {
