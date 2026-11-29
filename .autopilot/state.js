@@ -1,74 +1,67 @@
 window.STATE =
 {
   "version": 2,
-  "slug": "wave-17-cars",
-  "dir": "2026-11-28-wave-17-cars",
-  "title": "Волна 17: машины — вид в 3D и проработка деталей",
+  "slug": "wave-18-phone-cars",
+  "dir": "2026-11-29-wave-18-phone-cars--wip",
+  "title": "Волна 18: телефон, запуск на Galaxy S21 FE, команда play, детали машин",
   "mode": "semi",
   "depth": "normal",
   "tier": "T2",
-  "briefFile": "2026-11-28-brief.md",
+  "briefFile": "2026-11-29-brief.md",
   "memoryFile": "AGENTS.md",
   "memoryOwner": "user",
   "skillDir": "C:/Users/kombi/.claude/skills/autopilot",
-  "baseCommit": "1034fec",
-  "startedAt": "2026-11-28T20:11:08+01:00",
-  "updatedAt": "2026-11-28T23:52:49+01:00",
-  "finishedAt": "2026-11-28T23:52:50+01:00",
+  "baseCommit": null,
+  "startedAt": "2026-11-29T10:48:20+01:00",
+  "updatedAt": "2026-11-29T12:06:45+01:00",
+  "finishedAt": null,
   "stages": [
     {
       "id": "preflight",
       "status": "done",
-      "startedAt": "2026-11-28T20:11:08+01:00",
-      "finishedAt": "2026-11-28T20:11:27+01:00"
+      "startedAt": "2026-11-29T10:48:20+01:00",
+      "finishedAt": "2026-11-29T10:48:39+01:00"
     },
     {
       "id": "manifest",
       "status": "done",
-      "startedAt": "2026-11-28T20:11:27+01:00",
-      "finishedAt": "2026-11-28T20:12:35+01:00"
+      "startedAt": "2026-11-29T10:48:39+01:00",
+      "finishedAt": "2026-11-29T10:50:13+01:00"
     },
     {
       "id": "briefing",
       "status": "done",
-      "startedAt": "2026-11-28T20:12:35+01:00",
-      "finishedAt": "2026-11-28T20:14:21+01:00"
+      "startedAt": "2026-11-29T10:50:13+01:00",
+      "finishedAt": "2026-11-29T11:32:50+01:00"
     },
     {
       "id": "spec",
       "status": "done",
-      "startedAt": "2026-11-28T20:14:21+01:00",
-      "finishedAt": "2026-11-28T20:35:11+01:00"
+      "startedAt": "2026-11-29T11:32:50+01:00",
+      "finishedAt": "2026-11-29T12:05:44+01:00"
     },
     {
       "id": "plan",
-      "status": "done",
-      "startedAt": "2026-11-28T20:35:11+01:00",
-      "finishedAt": "2026-11-28T20:38:54+01:00"
+      "status": "active",
+      "startedAt": "2026-11-29T12:05:44+01:00"
     },
     {
       "id": "build",
-      "status": "done",
-      "startedAt": "2026-11-28T20:38:54+01:00",
-      "finishedAt": "2026-11-28T21:59:55+01:00"
+      "status": "pending"
     },
     {
       "id": "review",
-      "status": "done",
-      "startedAt": "2026-11-28T21:59:55+01:00",
-      "finishedAt": "2026-11-28T22:53:22+01:00"
+      "status": "pending"
     },
     {
       "id": "final",
-      "status": "done",
-      "startedAt": "2026-11-28T22:53:22+01:00",
-      "finishedAt": "2026-11-28T23:52:50+01:00"
+      "status": "pending"
     }
   ],
   "requirements": {
-    "total": 9,
-    "done": 9,
-    "inTicket": 0,
+    "total": 20,
+    "done": 0,
+    "inTicket": 20,
     "inSpec": 0,
     "placeholder": 0,
     "deferred": 0,
@@ -77,165 +70,184 @@ window.STATE =
   "tickets": [
     {
       "id": "01",
-      "title": "Фундамент: модули геометрии машин, бюджет, данные ядра",
+      "title": "Телефон: огонь и камера одним пальцем, раскладка коротких окон, магазин и инвентарь",
       "requirements": [
         "R01",
-        "R03i",
-        "R04i"
+        "R02",
+        "R03",
+        "R09i",
+        "G04",
+        "G05",
+        "G07"
       ],
       "blockedBy": [],
       "wave": 1,
       "zone": [
-        "src/world/fleet.js",
-        "src/world/fleet/",
-        "src/core/fleet.js",
-        "tests/core/fleet.test.mjs",
-        "tests/tools/",
-        "tools/fleet-stats.mjs",
-        "package.json",
-        ".autopilot/2026-11-28-wave-17-cars--wip/baseline.md"
-      ],
-      "review": "да — фундамент",
-      "model": "сильная",
-      "status": "done",
-      "startedAt": "2026-11-28T20:38:55+01:00",
-      "finishedAt": "2026-11-28T21:52:21+01:00",
-      "retries": 0,
-      "repairs": 1,
-      "repairFindings": [
-        "tests/tools/fleet-golden.test.mjs:126: утверждать «партия стекла есть ⇔ glass не null», «партии нет» — на стенде с glass: null (правку делает таск 02, файл в его зоне)"
-      ],
-      "tests": {
-        "passed": 447,
-        "failed": 0
-      },
-      "commit": "914a416"
-    },
-    {
-      "id": "02",
-      "title": "Колёса, краска, свет и побитые машины",
-      "requirements": [
-        "R01",
-        "R02",
-        "R03i",
-        "R04i"
-      ],
-      "blockedBy": [
-        "01"
-      ],
-      "wave": 2,
-      "zone": [
-        "src/world/fleet/wheels.js",
-        "src/world/fleet/wear.js",
-        "src/world/fleet/surfaces.js",
-        "tests/tools/golden/wheels.json",
-        "tests/tools/fleet-golden.test.mjs",
-        "tests/tools/fleet-wear.test.mjs",
-        "src/world/fleet/set.js"
+        "src/core/touch.js",
+        "src/player/touch.js",
+        "src/core/rules.js",
+        "TOUCH",
+        "src/config.js",
+        "src/ui/shop.js",
+        "src/ui/hud.js",
+        "styles.css",
+        "tests/core/touch.test.mjs"
       ],
       "review": "нет",
       "model": "обычная",
-      "status": "done",
-      "startedAt": "2026-11-28T21:08:24+01:00",
-      "finishedAt": "2026-11-28T21:42:05+01:00",
+      "status": "pending",
       "retries": 0,
-      "repairs": 0,
-      "tests": {
-        "passed": 447,
-        "failed": 0
-      },
-      "commit": "352b379"
+      "repairs": 0
+    },
+    {
+      "id": "02",
+      "title": "Запуск на Windows и надписи на стенах",
+      "requirements": [
+        "R04",
+        "R10i",
+        "G08"
+      ],
+      "blockedBy": [],
+      "wave": 1,
+      "zone": [
+        "README.md",
+        "play-windows.cmd",
+        "tools/play.mjs",
+        "tools/launch-lib.mjs",
+        "tests/tools/launch.test.mjs",
+        "src/world/details.js",
+        "src/core/signs.js",
+        "tests/core/signs.test.mjs",
+        "tests/tools/signs-fit.test.mjs"
+      ],
+      "review": "нет",
+      "model": "обычная",
+      "status": "pending",
+      "retries": 0,
+      "repairs": 0
     },
     {
       "id": "03",
-      "title": "Кузов: прозрачные стёкла, салон, мелочи и силуэты",
+      "title": "Машины I: свет и форма вместо чёрных плоскостей, дыры, салон, тормоза, зеркала",
       "requirements": [
-        "R01",
-        "R02",
-        "R03i",
-        "R04i",
-        "G01",
-        "G03"
+        "R05",
+        "R06",
+        "R07",
+        "G03",
+        "G06"
       ],
-      "blockedBy": [
-        "01"
-      ],
-      "wave": 2,
+      "blockedBy": [],
+      "wave": 1,
       "zone": [
-        "src/world/fleet/bodies/",
-        "src/world/fleet/car.js",
-        "src/world/fleet/mesher.js",
-        "src/world/fleet/interior.js",
-        "src/world/fleet/details.js",
-        "src/core/fleet.js",
-        "tests/core/fleet.test.mjs",
-        "tests/tools/golden/body.json",
+        "src/world/fleet/",
         "tests/tools/fleet-body.test.mjs",
-        "src/world/fleet/materials.js",
-        "tests/tools/fleet-budget.test.mjs"
+        "tests/tools/fleet-wear.test.mjs",
+        "tests/tools/fleet-golden.test.mjs",
+        "tests/tools/fleet-paint.test.mjs",
+        "tests/tools/golden/",
+        "tools/fleet-stats.mjs"
       ],
       "review": "нет",
       "model": "сильная",
-      "status": "done",
-      "startedAt": "2026-11-28T21:08:24+01:00",
-      "finishedAt": "2026-11-28T21:50:03+01:00",
+      "status": "pending",
       "retries": 0,
-      "repairs": 0,
-      "tests": {
-        "passed": 447,
-        "failed": 0
-      },
-      "commit": "914a416"
+      "repairs": 0
     },
     {
       "id": "04",
-      "title": "Коллайдер по габариту модели",
+      "title": "Графика: чёрный кадр, безопасный режим, диагностика, сбои карты и контекста",
       "requirements": [
-        "G02",
-        "R03i",
-        "R06i"
+        "R03",
+        "R08i"
       ],
       "blockedBy": [
         "01"
       ],
       "wave": 2,
       "zone": [
-        "src/core/mapgen.js",
-        "src/world/level.js",
-        "src/world/details.js",
-        "src/world/mapbuild.js",
-        "tests/core/mapgen.test.mjs",
-        "tests/core/routes.test.mjs",
-        "tests/core/fixtures/",
-        "tests/tools/fleet-fit.test.mjs"
+        "src/render/pipeline.js",
+        "src/core/gpu.js",
+        "src/main.js",
+        "src/game/maps.js",
+        "src/ui/debug.js",
+        "src/ui/hud.js",
+        "src/config.js",
+        "tests/core/gpu.test.mjs"
       ],
       "review": "нет",
       "model": "сильная",
-      "status": "done",
-      "startedAt": "2026-11-28T21:08:24+01:00",
-      "finishedAt": "2026-11-28T21:35:22+01:00",
+      "status": "pending",
       "retries": 0,
-      "repairs": 0,
-      "tests": {
-        "passed": 447,
-        "failed": 0
-      },
-      "commit": "46d3f3a"
+      "repairs": 0
     },
     {
       "id": "05",
-      "title": "Выпуск 1.7.0",
+      "title": "Машины II: пуля бьёт в крышу и стекло, разбитые машины без пожара",
       "requirements": [
-        "R05i",
-        "R06i"
+        "G02",
+        "G06"
+      ],
+      "blockedBy": [
+        "03"
+      ],
+      "wave": 2,
+      "zone": [
+        "src/core/fleet.js",
+        "src/core/collision.js",
+        "src/core/nav.js",
+        "src/core/cover.js",
+        "src/core/mapgen.js",
+        "src/world/level.js",
+        "src/world/mapbuild.js",
+        "src/world/fleet/",
+        "tests/core/fleet.test.mjs",
+        "tests/core/collision.test.mjs",
+        "tests/core/mapgen.test.mjs",
+        "tests/core/routes.test.mjs",
+        "tests/core/nav-cover.test.mjs",
+        "tests/core/fixtures/",
+        "tests/tools/fleet-fit.test.mjs",
+        "tests/tools/fleet-body.test.mjs",
+        "tests/tools/fleet-wear.test.mjs",
+        "tests/tools/fleet-golden.test.mjs",
+        "tests/tools/fleet-budget.test.mjs",
+        "tests/tools/golden/",
+        "tools/fleet-stats.mjs"
+      ],
+      "review": "нет",
+      "model": "сильная",
+      "status": "pending",
+      "retries": 0,
+      "repairs": 0
+    },
+    {
+      "id": "06",
+      "title": "Машины III: деталь по расстоянию, меньше вызовов, бюджет и выпуск 1.8.0",
+      "requirements": [
+        "R05",
+        "R11i",
+        "R12i",
+        "G01"
       ],
       "blockedBy": [
         "02",
-        "03",
-        "04"
+        "04",
+        "05"
       ],
       "wave": 3,
       "zone": [
+        "src/world/fleet/",
+        "src/world/level.js",
+        "src/main.js",
+        "src/render/pipeline.js",
+        "src/config.js",
+        "src/core/fleet.js",
+        "tools/fleet-stats.mjs",
+        "tests/core/fleet.test.mjs",
+        "tests/tools/fleet-body.test.mjs",
+        "tests/tools/fleet-golden.test.mjs",
+        "tests/tools/fleet-budget.test.mjs",
+        "tests/tools/golden/",
         "src/core/releases.js",
         "CHANGELOG.md",
         "RELEASE_NOTES.md",
@@ -245,730 +257,281 @@ window.STATE =
         "tests/core/releases.test.mjs"
       ],
       "review": "нет",
-      "model": "обычная",
-      "status": "done",
-      "startedAt": "2026-11-28T21:50:27+01:00",
-      "finishedAt": "2026-11-28T21:59:45+01:00",
-      "retries": 0,
-      "repairs": 0,
-      "tests": {
-        "passed": 448,
-        "failed": 0
-      },
-      "commit": "616134b"
-    },
-    {
-      "id": "F1",
-      "title": "Ремонт ветки по ревью",
-      "requirements": [
-        "R01",
-        "R02",
-        "R03i",
-        "R04i",
-        "R05i",
-        "G02"
-      ],
-      "blockedBy": [],
-      "wave": 4,
-      "zone": [
-        "src/core/mapgen.js",
-        "src/core/fleet.js",
-        "src/world/level.js",
-        "src/world/mapbuild.js",
-        "src/world/fleet/bodies/sport.js",
-        "src/world/fleet/car.js",
-        "src/world/fleet/details.js",
-        "src/world/fleet/surfaces.js",
-        "src/render/pipeline.js",
-        "src/core/releases.js",
-        "README.md",
-        "CHANGELOG.md",
-        "RELEASE_NOTES.md",
-        "tools/fleet-stats.mjs",
-        "tests/core/mapgen.test.mjs",
-        "tests/core/fleet.test.mjs",
-        "tests/core/releases.test.mjs",
-        "tests/tools/",
-        "tests/tools/golden/"
-      ],
-      "review": "да — ремонт ветки",
       "model": "сильная",
-      "status": "done",
-      "startedAt": "2026-11-28T22:16:57+01:00",
-      "finishedAt": "2026-11-28T22:53:21+01:00",
+      "status": "pending",
       "retries": 0,
-      "repairs": 0,
-      "tests": {
-        "passed": 459,
-        "failed": 0
-      },
-      "commit": "a347c2b"
-    },
-    {
-      "id": "F2",
-      "title": "Model 3 и Model S сбоку: пара не разошлась",
-      "requirements": [
-        "G03",
-        "R01",
-        "R03i",
-        "R04i"
-      ],
-      "blockedBy": [],
-      "wave": 5,
-      "zone": [
-        "src/world/fleet/bodies/tesla.js",
-        "tests/tools/fleet-body.test.mjs",
-        "tests/tools/golden/body.json"
-      ],
-      "review": "нет",
-      "model": "сильная",
-      "status": "done",
-      "retries": 0,
-      "repairs": 0,
-      "startedAt": "2026-11-28T23:11:39+01:00",
-      "finishedAt": "2026-11-28T23:47:39+01:00",
-      "tests": {
-        "passed": 459,
-        "failed": 0
-      },
-      "commit": "d54cdcd"
+      "repairs": 0
     }
   ],
-  "tests": {
-    "passed": 459,
-    "failed": 95
-  },
+  "tests": null,
   "debt": {
     "placeholders": [],
-    "assumptions": [
-      "R01/R04i: по вызовам допуск +1 на клетку с машиной (прозрачное стекло — отдельный материал; «Квартал» +7, «Ночь» +8 из ~390, не больше +2 %), треугольники не выше нынешних",
-      "R02.6: «разбитые» и «сгоревшие» — одно состояние машины (burnt), как в прошлой волне",
-      "G02: высота коллайдера машины 0.9 м не меняется; пули и игрок проходят сквозь крыши и стёкла выше неё — вне рамок",
-      "G03: порог различимости Model 3/S/X/Y — 0.10 м по длине или высоте и 3 % среднего расхождения боковых профилей"
-    ],
+    "assumptions": [],
     "emptyEnv": []
   },
   "additions": [],
   "coverage": {
-    "found": 5,
-    "fixed": 5,
-    "deferred": 0,
-    "items": []
+    "found": 8,
+    "fixed": 7,
+    "deferred": 1,
+    "items": [
+      "R03 — на настоящем S21 FE приёмку не провести (нет устройства); названо в отчёте открытым пунктом, остаются проба, безопасный режим и ?debug"
+    ]
   },
-  "concerns": [
-    "tests/tools/golden — золотые числа держат число вершин и bounding box: после правок геометрии пересчитывать npm run fleet -- --golden wheels|body",
-    "tools/fleet-stats.mjs — копирует правила fleetPiece и список 15 машин Квартала из level.js: сверять с браузером после таска 04",
-    "src/core/fleet.js CABIN — число сидений оценка исполнителя таска 01",
-    "docs/architecture.md — описывает один файл world/fleet.js; обновить при посадке",
-    "tests/tools/golden/body.json + fleet-stats --golden — числа прокси в одном файле с кузовом; --golden body перезаписывает оба (ревью 01, таск 03 пересчитывает один раз в конце)",
-    "src/world/fleet/car.js:531 — triangles в выдаче считается до splitGlass (таск 03: geometry+glass)",
-    "tools/fleet-stats.mjs:49,68 — копия правил fleetPiece и списка 15 машин «Квартала»: дрейф не ловится, клетка стекла по bbox стекла; сверить с браузером после таска 04",
-    "baseline.md — кадр «Квартала» на medium со старта 371/580122 против 384/645104 в notes §6: «после» сравнивать только со строками baseline.md",
-    "src/world/fleet/car.js ~574 строки — хелперы стадий в файлах стадий (таск 03)",
-    "src/world/fleet/set.js:42-48 — порядок стадий (кузов, салон, мелочи, износ, брезент) тестом не проверяется (ревью 01)",
-    "tests/tools/fleet-wear.test.mjs NO_HEAD_LAMPS — у model3, modelS, roadster08/17/26 нет геометрии фар (исправляет таск 03)",
-    "src/world/fleet/materials.js — хвостовой фонарь на low и днём лососёвый (ACES): нужен множитель день/ночь",
-    "wheels.js — у шины виден светлый ободок-рельеф при 3 м (задуманный рельеф, единственная заметная разница «до/после»)"
-  ],
-  "blind": {
-    "checked": 1,
-    "matched": 1,
-    "mismatches": []
-  },
+  "concerns": [],
+  "blind": null,
   "beats": [
-    "2026-11-28T20:11:08+01:00",
-    "2026-11-28T20:11:27+01:00",
-    "2026-11-28T20:12:17+01:00",
-    "2026-11-28T20:12:35+01:00",
-    "2026-11-28T20:14:20+01:00",
-    "2026-11-28T20:14:21+01:00",
-    "2026-11-28T20:35:08+01:00",
-    "2026-11-28T20:35:09+01:00",
-    "2026-11-28T20:35:11+01:00",
-    "2026-11-28T20:38:06+01:00",
-    "2026-11-28T20:38:07+01:00",
-    "2026-11-28T20:38:08+01:00",
-    "2026-11-28T20:38:18+01:00",
-    "2026-11-28T20:38:54+01:00",
-    "2026-11-28T20:38:55+01:00",
-    "2026-11-28T21:04:53+01:00",
-    "2026-11-28T21:04:54+01:00",
-    "2026-11-28T21:04:55+01:00",
-    "2026-11-28T21:06:20+01:00",
-    "2026-11-28T21:06:21+01:00",
-    "2026-11-28T21:08:24+01:00",
-    "2026-11-28T21:18:30+01:00",
-    "2026-11-28T21:18:31+01:00",
-    "2026-11-28T21:18:32+01:00",
-    "2026-11-28T21:18:33+01:00",
-    "2026-11-28T21:19:44+01:00",
-    "2026-11-28T21:19:45+01:00",
-    "2026-11-28T21:19:46+01:00",
-    "2026-11-28T21:35:22+01:00",
-    "2026-11-28T21:42:05+01:00",
-    "2026-11-28T21:42:07+01:00",
-    "2026-11-28T21:50:03+01:00",
-    "2026-11-28T21:50:04+01:00",
-    "2026-11-28T21:50:27+01:00",
-    "2026-11-28T21:52:21+01:00",
-    "2026-11-28T21:59:45+01:00",
-    "2026-11-28T21:59:55+01:00",
-    "2026-11-28T22:16:40+01:00",
-    "2026-11-28T22:16:41+01:00",
-    "2026-11-28T22:16:43+01:00",
-    "2026-11-28T22:16:57+01:00",
-    "2026-11-28T22:42:02+01:00",
-    "2026-11-28T22:42:03+01:00",
-    "2026-11-28T22:45:23+01:00",
-    "2026-11-28T22:45:25+01:00",
-    "2026-11-28T22:53:21+01:00",
-    "2026-11-28T22:53:22+01:00",
-    "2026-11-28T23:11:37+01:00",
-    "2026-11-28T23:11:38+01:00",
-    "2026-11-28T23:11:39+01:00",
-    "2026-11-28T23:11:40+01:00",
-    "2026-11-28T23:47:39+01:00",
-    "2026-11-28T23:51:56+01:00",
-    "2026-11-28T23:52:15+01:00",
-    "2026-11-28T23:52:49+01:00"
+    "2026-11-29T10:48:20+01:00",
+    "2026-11-29T10:48:39+01:00",
+    "2026-11-29T10:49:46+01:00",
+    "2026-11-29T10:50:13+01:00",
+    "2026-11-29T10:51:25+01:00",
+    "2026-11-29T11:32:43+01:00",
+    "2026-11-29T11:32:44+01:00",
+    "2026-11-29T11:32:50+01:00",
+    "2026-11-29T12:02:05+01:00",
+    "2026-11-29T12:02:16+01:00",
+    "2026-11-29T12:02:27+01:00",
+    "2026-11-29T12:05:21+01:00",
+    "2026-11-29T12:05:44+01:00",
+    "2026-11-29T12:06:44+01:00",
+    "2026-11-29T12:06:45+01:00"
   ],
-  "rev": 67,
+  "rev": 16,
   "waiting": null,
   "waits": [
     {
       "kind": "briefing",
-      "from": "2026-11-28T20:12:35+01:00",
-      "to": "2026-11-28T20:14:20+01:00"
+      "from": "2026-11-29T10:51:25+01:00",
+      "to": "2026-11-29T11:32:43+01:00"
+    },
+    {
+      "kind": "spec",
+      "from": "2026-11-29T12:02:16+01:00",
+      "to": "2026-11-29T12:02:27+01:00"
     }
   ],
   "log": [
     {
-      "t": "2026-11-28T20:11:08+01:00",
+      "t": "2026-11-29T10:48:20+01:00",
       "k": "init"
     },
     {
-      "t": "2026-11-28T20:11:27+01:00",
+      "t": "2026-11-29T10:48:39+01:00",
       "k": "stage",
       "id": "manifest",
       "act": "start"
     },
     {
-      "t": "2026-11-28T20:12:35+01:00",
+      "t": "2026-11-29T10:50:13+01:00",
       "k": "stage",
       "id": "briefing",
       "act": "start"
     },
     {
-      "t": "2026-11-28T20:12:35+01:00",
+      "t": "2026-11-29T10:51:25+01:00",
       "k": "ask",
       "kind": "briefing",
-      "note": "четыре вопроса — что оптимизировать, какой транспорт, какие детали, взять ли старые недочёты машин"
+      "note": "два вопроса: что взять с прошлой сборки, где держать игру на диске"
     },
     {
-      "t": "2026-11-28T20:14:20+01:00",
+      "t": "2026-11-29T11:32:43+01:00",
       "k": "answered",
       "kind": "briefing"
     },
     {
-      "t": "2026-11-28T20:14:21+01:00",
+      "t": "2026-11-29T11:32:44+01:00",
+      "k": "tier",
+      "v": "T2"
+    },
+    {
+      "t": "2026-11-29T11:32:50+01:00",
       "k": "gate",
       "g": "G1",
       "ok": false,
-      "open": 9,
-      "total": 9
+      "open": 20,
+      "total": 20
     },
     {
-      "t": "2026-11-28T20:14:21+01:00",
+      "t": "2026-11-29T11:32:50+01:00",
       "k": "stage",
       "id": "spec",
       "act": "start"
     },
     {
-      "t": "2026-11-28T20:14:21+01:00",
+      "t": "2026-11-29T12:02:05+01:00",
+      "k": "stage",
+      "id": "spec",
+      "act": "start"
+    },
+    {
+      "t": "2026-11-29T12:02:16+01:00",
+      "k": "ask",
+      "kind": "spec",
+      "note": "независимая проверка покрытия: читатель получает только бриф и спецификацию"
+    },
+    {
+      "t": "2026-11-29T12:02:16+01:00",
       "k": "gate",
       "g": "G1",
       "ok": true,
       "open": 0,
-      "total": 9
+      "total": 20
     },
     {
-      "t": "2026-11-28T20:35:08+01:00",
-      "k": "add",
-      "key": "debt.assumptions",
-      "n": 4
+      "t": "2026-11-29T12:02:27+01:00",
+      "k": "answered",
+      "kind": "spec"
     },
     {
-      "t": "2026-11-28T20:35:09+01:00",
+      "t": "2026-11-29T12:05:21+01:00",
       "k": "gate",
       "g": "G2",
       "ok": true,
-      "found": 5,
-      "fixed": 5,
-      "deferred": 0
+      "found": 8,
+      "fixed": 7,
+      "deferred": 1
     },
     {
-      "t": "2026-11-28T20:35:11+01:00",
+      "t": "2026-11-29T12:05:44+01:00",
       "k": "stage",
       "id": "plan",
       "act": "start"
     },
     {
-      "t": "2026-11-28T20:38:06+01:00",
-      "k": "tier",
-      "v": "T2"
-    },
-    {
-      "t": "2026-11-28T20:38:07+01:00",
-      "k": "tickets",
-      "n": 5
-    },
-    {
-      "t": "2026-11-28T20:38:08+01:00",
-      "k": "gate",
-      "g": "G3",
-      "ok": true,
-      "problems": 0
-    },
-    {
-      "t": "2026-11-28T20:38:54+01:00",
-      "k": "stage",
-      "id": "build",
-      "act": "start"
-    },
-    {
-      "t": "2026-11-28T20:38:55+01:00",
-      "k": "ticket",
-      "ids": [
-        "01"
-      ],
-      "act": "start"
-    },
-    {
-      "t": "2026-11-28T21:04:53+01:00",
-      "k": "tickets",
-      "n": 5
-    },
-    {
-      "t": "2026-11-28T21:04:53+01:00",
-      "k": "gate",
-      "g": "G3",
-      "ok": true,
-      "problems": 0
-    },
-    {
-      "t": "2026-11-28T21:04:54+01:00",
-      "k": "ticket",
-      "ids": [
-        "01"
-      ],
-      "act": "done",
-      "tests": {
-        "passed": 441,
-        "failed": 0
-      }
-    },
-    {
-      "t": "2026-11-28T21:04:55+01:00",
-      "k": "add",
-      "key": "concerns",
-      "n": 4
-    },
-    {
-      "t": "2026-11-28T21:06:20+01:00",
-      "k": "ticket",
-      "ids": [
-        "02",
-        "03",
-        "04"
-      ],
-      "act": "start"
-    },
-    {
-      "t": "2026-11-28T21:06:21+01:00",
-      "k": "ticket",
-      "ids": [
-        "01"
-      ],
-      "act": "review"
-    },
-    {
-      "t": "2026-11-28T21:08:24+01:00",
-      "k": "ticket",
-      "ids": [
-        "02",
-        "03",
-        "04"
-      ],
-      "act": "reset"
-    },
-    {
-      "t": "2026-11-28T21:08:24+01:00",
-      "k": "ticket",
-      "ids": [
-        "02",
-        "03",
-        "04"
-      ],
-      "act": "start"
-    },
-    {
-      "t": "2026-11-28T21:18:30+01:00",
-      "k": "ticket",
-      "ids": [
-        "01"
-      ],
-      "act": "repair",
-      "note": "tests/tools/fleet-golden.test.mjs:126: утверждать «партия стекла есть ⇔ glass не null», «партии нет» — на стенде с glass: null (правку делает таск 02, файл в его зоне)"
-    },
-    {
-      "t": "2026-11-28T21:18:31+01:00",
-      "k": "add",
-      "key": "concerns",
-      "n": 5
-    },
-    {
-      "t": "2026-11-28T21:18:32+01:00",
-      "k": "tickets",
-      "n": 5
-    },
-    {
-      "t": "2026-11-28T21:18:33+01:00",
-      "k": "gate",
-      "g": "G3",
-      "ok": true,
-      "problems": 0
-    },
-    {
-      "t": "2026-11-28T21:19:44+01:00",
-      "k": "add",
-      "key": "concerns",
-      "n": 1
-    },
-    {
-      "t": "2026-11-28T21:19:45+01:00",
-      "k": "tickets",
-      "n": 5
-    },
-    {
-      "t": "2026-11-28T21:19:46+01:00",
-      "k": "gate",
-      "g": "G3",
-      "ok": true,
-      "problems": 0
-    },
-    {
-      "t": "2026-11-28T21:35:22+01:00",
-      "k": "ticket",
-      "ids": [
-        "04"
-      ],
-      "act": "done",
-      "tests": {
-        "passed": 447,
-        "failed": 0
-      }
-    },
-    {
-      "t": "2026-11-28T21:42:05+01:00",
-      "k": "ticket",
-      "ids": [
-        "02"
-      ],
-      "act": "done",
-      "tests": {
-        "passed": 447,
-        "failed": 0
-      }
-    },
-    {
-      "t": "2026-11-28T21:42:07+01:00",
-      "k": "add",
-      "key": "concerns",
-      "n": 3
-    },
-    {
-      "t": "2026-11-28T21:50:03+01:00",
-      "k": "ticket",
-      "ids": [
-        "03"
-      ],
-      "act": "done",
-      "tests": {
-        "passed": 447,
-        "failed": 0
-      }
-    },
-    {
-      "t": "2026-11-28T21:50:04+01:00",
-      "k": "ticket",
-      "ids": [
-        "01"
-      ],
-      "act": "review"
-    },
-    {
-      "t": "2026-11-28T21:50:27+01:00",
-      "k": "ticket",
-      "ids": [
-        "05"
-      ],
-      "act": "start"
-    },
-    {
-      "t": "2026-11-28T21:52:21+01:00",
-      "k": "ticket",
-      "ids": [
-        "01"
-      ],
-      "act": "done",
-      "tests": {
-        "passed": 447,
-        "failed": 0
-      }
-    },
-    {
-      "t": "2026-11-28T21:59:45+01:00",
-      "k": "ticket",
-      "ids": [
-        "05"
-      ],
-      "act": "done",
-      "tests": {
-        "passed": 448,
-        "failed": 0
-      }
-    },
-    {
-      "t": "2026-11-28T21:59:55+01:00",
-      "k": "stage",
-      "id": "review",
-      "act": "start"
-    },
-    {
-      "t": "2026-11-28T22:16:40+01:00",
+      "t": "2026-11-29T12:06:44+01:00",
       "k": "tickets",
       "n": 6
     },
     {
-      "t": "2026-11-28T22:16:41+01:00",
+      "t": "2026-11-29T12:06:45+01:00",
       "k": "gate",
       "g": "G3",
       "ok": true,
-      "problems": 0
-    },
-    {
-      "t": "2026-11-28T22:16:43+01:00",
-      "k": "add",
-      "key": "report",
-      "n": 4
-    },
-    {
-      "t": "2026-11-28T22:16:57+01:00",
-      "k": "ticket",
-      "ids": [
-        "F1"
-      ],
-      "act": "start"
-    },
-    {
-      "t": "2026-11-28T22:42:02+01:00",
-      "k": "tickets",
-      "n": 6
-    },
-    {
-      "t": "2026-11-28T22:42:03+01:00",
-      "k": "gate",
-      "g": "G3",
-      "ok": true,
-      "problems": 0
-    },
-    {
-      "t": "2026-11-28T22:45:23+01:00",
-      "k": "ticket",
-      "ids": [
-        "F1"
-      ],
-      "act": "done",
-      "tests": {
-        "passed": 459,
-        "failed": 0
-      }
-    },
-    {
-      "t": "2026-11-28T22:45:25+01:00",
-      "k": "ticket",
-      "ids": [
-        "F1"
-      ],
-      "act": "review"
-    },
-    {
-      "t": "2026-11-28T22:53:21+01:00",
-      "k": "ticket",
-      "ids": [
-        "F1"
-      ],
-      "act": "done",
-      "tests": {
-        "passed": 459,
-        "failed": 0
-      }
-    },
-    {
-      "t": "2026-11-28T22:53:22+01:00",
-      "k": "stage",
-      "id": "final",
-      "act": "start"
-    },
-    {
-      "t": "2026-11-28T23:11:37+01:00",
-      "k": "gate",
-      "g": "G4",
-      "ok": false,
-      "checked": 13,
-      "matched": 9
-    },
-    {
-      "t": "2026-11-28T23:11:38+01:00",
-      "k": "tickets",
-      "n": 7
-    },
-    {
-      "t": "2026-11-28T23:11:39+01:00",
-      "k": "gate",
-      "g": "G3",
-      "ok": true,
-      "problems": 0
-    },
-    {
-      "t": "2026-11-28T23:11:39+01:00",
-      "k": "ticket",
-      "ids": [
-        "F2"
-      ],
-      "act": "start"
-    },
-    {
-      "t": "2026-11-28T23:11:40+01:00",
-      "k": "add",
-      "key": "report",
-      "n": 3
-    },
-    {
-      "t": "2026-11-28T23:47:39+01:00",
-      "k": "ticket",
-      "ids": [
-        "F2"
-      ],
-      "act": "done",
-      "tests": {
-        "passed": 459,
-        "failed": 0
-      }
-    },
-    {
-      "t": "2026-11-28T23:51:56+01:00",
-      "k": "gate",
-      "g": "G4",
-      "ok": true,
-      "checked": 1,
-      "matched": 1
-    },
-    {
-      "t": "2026-11-28T23:52:15+01:00",
-      "k": "tests",
-      "passed": 459,
-      "failed": 95
-    },
-    {
-      "t": "2026-11-28T23:52:49+01:00",
-      "k": "finish",
-      "result": "Волна 17: у машин прозрачные стёкла с салоном, свет фар и фонарей, дешёвые колёса, мелочи кузова, вмятины и копоть у побитых, коллайдеры по габариту модели, Model 3/S/X/Y различимы сбоку; версия 1.7.0 на ветке wave-17-cars, не выложена",
       "problems": 0
     }
   ],
   "reqList": [
     {
       "id": "R01",
-      "text": "«optimize the cars 3d view»",
-      "status": "done"
+      "text": "«на телефоне Должно стрелять тогда если нажемаеш кнопку»",
+      "status": "in-ticket"
     },
     {
       "id": "R02",
-      "text": "«process all the detales»",
-      "status": "done"
+      "text": "«можно двигать камеру»",
+      "status": "in-ticket"
     },
     {
-      "id": "R03i",
-      "text": "(подразумевается) машины ведут себя в бою, как раньше",
-      "status": "done"
+      "id": "R03",
+      "text": "«on Samsung Galaxy S21 FE 5G game dont start. see screenshots»",
+      "status": "in-ticket"
     },
     {
-      "id": "R04i",
-      "text": "(подразумевается) игра не становится тяжелее",
-      "status": "done"
+      "id": "R04",
+      "text": "«the problem with C:\\Users\\kombi>npm run play … npm error code ENOENT … Could not read package.json»",
+      "status": "in-ticket"
     },
     {
-      "id": "R05i",
+      "id": "R05",
+      "text": "«add more optimisation … to the cars»",
+      "status": "in-ticket"
+    },
+    {
+      "id": "R06",
+      "text": "«add … detailes to the cars»",
+      "status": "in-ticket"
+    },
+    {
+      "id": "R07",
+      "text": "«pleasee see screenshots of the game»",
+      "status": "in-ticket"
+    },
+    {
+      "id": "R08i",
+      "text": "(подразумевается) на видеокарте, которая не тянет игру, вместо чёрного экрана работает запасной вариант",
+      "status": "in-ticket"
+    },
+    {
+      "id": "R09i",
+      "text": "(подразумевается) раскладка на этом телефоне: радар не закрывает здоровье, меню читаются",
+      "status": "in-ticket"
+    },
+    {
+      "id": "R10i",
+      "text": "(подразумевается) пользователь знает, где лежит игра на его компьютере и чем её запустить",
+      "status": "in-ticket"
+    },
+    {
+      "id": "R11i",
+      "text": "(подразумевается) машины не становятся тяжелее",
+      "status": "in-ticket"
+    },
+    {
+      "id": "R12i",
       "text": "(подразумевается) выпуск получает номер версии и запись",
-      "status": "done"
-    },
-    {
-      "id": "R06i",
-      "text": "(подразумевается) всё то же на десяти картах, в dist/game.html и без assets/",
-      "status": "done"
+      "status": "in-ticket"
     },
     {
       "id": "G01",
-      "text": "«стёкла непрозрачные, салон виден только у открытых и сгоревших» (недостаток прошлой сборки)",
-      "status": "done"
+      "text": "«1. а-g» → a) деталь машин по расстоянию (дальше проще) и меньше вызовов отрисовки",
+      "status": "in-ticket"
     },
     {
       "id": "G02",
-      "text": "«у Model 3/Y и Cyber3 кузов выступает за коллайдер на 0.2–0.25 м, и там пули и игрок проходят сквозь бампер» (недостаток прошлой сборки)",
-      "status": "done"
+      "text": "«1. а-g» → b) отдельный вид «разбитая, но не сгоревшая»",
+      "status": "in-ticket"
     },
     {
       "id": "G03",
-      "text": "«Model 3/S/X/Y сбоку похожи» (недостаток прошлой сборки)",
-      "status": "done"
+      "text": "«1. а-g» → c) сиденья и приборка вместо грубых блоков, блики лака на тёмных машинах, тормоз за диском",
+      "status": "in-ticket"
+    },
+    {
+      "id": "G04",
+      "text": "«1. а-g» → d) магазин на низких окнах телефона",
+      "status": "in-ticket"
+    },
+    {
+      "id": "G05",
+      "text": "«1. а-g» → e) радар и подсказки на коротких экранах",
+      "status": "in-ticket"
+    },
+    {
+      "id": "G06",
+      "text": "«1. а-g» → f) зеркала за коллайдером; выше 0,9 м коллайдера нет",
+      "status": "in-ticket"
+    },
+    {
+      "id": "G07",
+      "text": "«1. а-g» → g) инвентарь «I» на телефоне",
+      "status": "in-ticket"
+    },
+    {
+      "id": "G08",
+      "text": "«так-же надписи на стенах выходят в пустоту. поправь»",
+      "status": "in-ticket"
     }
   ],
   "gates": {
     "G1": {
       "ok": true,
-      "at": "2026-11-28T20:14:21+01:00",
+      "at": "2026-11-29T12:02:16+01:00",
       "open": 0,
-      "total": 9
+      "total": 20
     },
     "G2": {
       "ok": true,
-      "at": "2026-11-28T20:35:09+01:00",
-      "found": 5,
-      "fixed": 5,
-      "deferred": 0
+      "at": "2026-11-29T12:05:21+01:00",
+      "found": 8,
+      "fixed": 7,
+      "deferred": 1
     },
     "G3": {
       "ok": true,
-      "at": "2026-11-28T23:11:39+01:00",
+      "at": "2026-11-29T12:06:45+01:00",
       "problems": 0
-    },
-    "G4": {
-      "ok": true,
-      "at": "2026-11-28T23:51:56+01:00",
-      "checked": 1,
-      "matched": 1
     }
   },
-  "result": "Волна 17: у машин прозрачные стёкла с салоном, свет фар и фонарей, дешёвые колёса, мелочи кузова, вмятины и копоть у побитых, коллайдеры по габариту модели, Model 3/S/X/Y различимы сбоку; версия 1.7.0 на ветке wave-17-cars, не выложена",
-  "report": [
-    "Бюджет парка (FLEET_BUDGET) остался на базе до волны, а парк стал на 21 % легче: ничто не помешает ему снова вырасти на четверть; в следующей волне стоит опустить планку",
-    "Зеркала родстеров, Model S и Model 3 стоят ниже 0.9 м и выступают за коллайдер сбоку на 7–17 см: выстрел в зеркало проходит мимо",
-    "Модуль car.js вырос до 632 строк (зеркала, ручки, швы и сиденья остались в нём): при следующих правках его стоит разрезать по стадиям",
-    "Инструмент fleet-stats всё ещё считает карты по своей копии правил раскладки; дрейф ловится только числами тестов, сегодня всё совпадает с игрой",
-    "«Не тяжелее» выполнено наполовину: треугольников у машин меньше на 21 %, но вызовов отрисовки больше (+1 на клетку с машиной: «Квартал» 378 → 384 за кадр, «Ночной центр» +6, ещё пять карт +1…+2) из-за прозрачного стекла; время кадра и GPU-стоимость стекла не измерены",
-    "Деталь по расстоянию (дальше проще) не сделана: экономия только в том, что не строится вовсе (колёса)",
-    "Блики лака на тёмных машинах в тёмных картах слабые, тормоз за диском едва виден, сиденья в салоне — грубые блоки"
-  ],
-  "blindRounds": 2
+  "result": null
 }
