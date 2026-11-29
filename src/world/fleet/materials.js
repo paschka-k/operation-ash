@@ -1,6 +1,6 @@
 // The materials of the fleet in a world: the body (opaque, one material for every vehicle, everything painted per
-// vertex) and the glass (transparent, drawn in a batch of its own). A world keeps both in world.m, so
-// World.dispose frees them.
+// vertex), the same body again for the far level (fleetBodyFar: its own batch, so that a cell can show either level) and the glass
+// (transparent, drawn in a batch of its own, near level only). A world keeps all three in world.m, so World.dispose frees them.
 
 import * as THREE from 'three';
 import { vnoise } from './math.js';
@@ -55,14 +55,22 @@ const GLOSS = { env: 1.4, rim: 0.9 };
  */
 const DFG = 'material.dfg = texture2D( dfgLUT, vec2( material.roughness, saturate( dot( geometryNormal, geometryViewDir ) ) ) ).rg;';
 
-/** The one material of the set for a renderer: colour per vertex times grime, metalness, roughness and glow from `surf`. */
-export function fleetMaterial(gr) {
-  const lamp = { value: lampFactor(gr) }, env = { value: GLOSS.env }, rim = { value: GLOSS.rim };
+/** What the two body materials of a world share: the uniforms (the lamp factor and the gloss) and the grime textures, so that a tuned number is tuned once and a texture is freed once. */
+function bodyShared(gr) {
   const tex = grime();
   tex.map.colorSpace = THREE.SRGBColorSpace;
+  return { lamp: { value: lampFactor(gr) }, gloss: { env: { value: GLOSS.env }, rim: { value: GLOSS.rim } }, tex };
+}
+
+/** The one material of the set for a renderer: colour per vertex times grime, metalness, roughness and glow from `surf`. */
+export function fleetMaterial(gr) { return bodyMaterial(gr, bodyShared(gr)); }
+
+/** A material of the body from what is shared (bodyShared): two of them are the same program with the same uniforms. */
+function bodyMaterial(gr, shared) {
+  const { lamp, tex, gloss } = shared, { env, rim } = gloss;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1, map: tex.map, roughnessMap: tex.rough });
   // shadows and occlusion come from the low hulls (World.casterProxies, World.aoProxies)
-  m.userData = { casterProxy: true, aoProxy: true, texWorld: [1.25, 1.25], gloss: { env, rim } };     // gloss: the two uniforms, to be tuned from a console
+  m.userData = { casterProxy: true, aoProxy: true, texWorld: [1.25, 1.25], gloss };     // gloss: the two uniforms, to be tuned from a console
   if (gr && gr.prepareMaterial) gr.prepareMaterial(m);
   const hook = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeRender = () => { lamp.value = lampFactor(gr); };
@@ -129,9 +137,12 @@ export function fleetGlass(gr) {
  */
 export function fleetMaterials(w) {
   if (!w.m.fleetBody) {
-    w.m.fleetBody = fleetMaterial(w.gr);
+    const shared = bodyShared(w.gr);
+    w.m.fleetBody = bodyMaterial(w.gr, shared);
+    w.m.fleetBodyFar = bodyMaterial(w.gr, shared);      // the same shader and key of the program: a cell that is far draws it in place of the body and the glass
     w.kindOf.set(w.m.fleetBody, 'metal');
+    w.kindOf.set(w.m.fleetBodyFar, 'metal');
   }
   if (!w.m.fleetGlass) w.m.fleetGlass = fleetGlass(w.gr);
-  return { body: w.m.fleetBody, glass: w.m.fleetGlass };
+  return { body: w.m.fleetBody, far: w.m.fleetBodyFar, glass: w.m.fleetGlass };
 }

@@ -1,4 +1,5 @@
-// The budget of the parked vehicles (wave 17, task 01; wave 18, task 05: the wreck that has not burnt, 'wrecked'): what each model and each map may cost, measured in Node by
+// The budget of the parked vehicles (wave 17, task 01; wave 18, task 05: the wreck that has not burnt, 'wrecked'; wave 18, task 06: the far level and
+// the ceilings lowered to the cars of wave 18): what each model and each map may cost, measured in Node by
 // tools/fleet-stats.mjs (npm run fleet) against FLEET_BUDGET of src/core/fleet.js. Needs three.js, so it lives here and
 // not in tests/core. The tests that change the budget work on copies of it.
 import fs from 'node:fs';
@@ -16,8 +17,8 @@ const copy = (o) => JSON.parse(JSON.stringify(o));
 /** A budget exactly as big as what was measured (the tightest that passes). */
 function tight() {
   const b = copy(FLEET_BUDGET);
-  for (const m of STATS.models) b.model[m.id] = { parked: m.parked, burnt: m.burnt, wrecked: m.wrecked, proxy: m.proxy };
-  for (const m of STATS.maps) b.map[m.id] = { tris: m.tris, calls: m.cells, proxy: m.proxy };
+  for (const m of STATS.models) b.model[m.id] = { parked: m.parked, burnt: m.burnt, wrecked: m.wrecked, proxy: m.proxy, far: { ...m.far } };
+  for (const m of STATS.maps) b.map[m.id] = { tris: m.tris, far: m.far, calls: m.cells, proxy: m.proxy };
   return b;
 }
 
@@ -25,11 +26,19 @@ test('budget: every model and every map is measured', () => {
   assert.deepEqual(STATS.models.map((m) => m.id), FLEET.map((v) => v.id));
   assert.deepEqual(STATS.maps.map((m) => m.id), MAP_IDS);
   for (const m of STATS.models) assert.ok(m.parked > 0 && m.burnt > 0 && m.wrecked > 0 && m.proxy > 0 && m.wheels > 0 && m.wheels < m.parked, m.id);
+  // and the far level of each, in the three states, far fewer triangles than the near one
+  for (const m of STATS.models) for (const s of ['parked', 'burnt', 'wrecked']) assert.ok(m.far[s] > 0 && m.far[s] < m[s], m.id + ' ' + s + ' far');
   // the block's vehicles: 8 street cars and the bus listed in the tool, the 6 places of PARKING (level.js) as they are, in 7 chunks of 30 m
   const block = STATS.maps.find((m) => m.id === 'block');
   assert.equal(block.vehicles, 15);
   assert.equal(block.cells, 7);
   for (const m of STATS.maps) assert.ok(m.vehicles >= 1 && m.cells >= 1 && m.cells <= m.vehicles && m.calls >= m.cells, m.id);
+  // the far level: a body in the same cells as the near body (the three of a place go together), one draw call each and no glass, far fewer triangles
+  for (const m of STATS.maps) {
+    assert.equal(m.farCalls, m.cells, m.id + ': the far level draws one call per cell');
+    assert.ok(m.far > 0 && m.far < m.tris * 0.3, m.id + ': the far level is under 30 % of the near one (' + m.far + ' of ' + m.tris + ')');
+    assert.equal(m.bytes, m.nearBytes + m.farBytes, m.id + ': the memory is both levels');
+  }
 });
 
 test('budget: the fleet is within FLEET_BUDGET, every model and every map', () => {
@@ -47,8 +56,17 @@ test('budget: a measure passes only a budget that is big enough, down to one tri
       assert.ok(bad[0].includes(`model ${m.id} ${key}`), bad[0]);
     }
   }
+  for (const m of STATS.models) {
+    for (const key of ['parked', 'burnt', 'wrecked']) {
+      const b = tight();
+      b.model[m.id].far[key] -= 1;
+      const bad = checkBudget(STATS, b);
+      assert.equal(bad.length, 1, `${m.id} far ${key} one under: ${bad.join('; ')}`);
+      assert.ok(bad[0].includes(`model ${m.id} far ${key}`), bad[0]);
+    }
+  }
   for (const m of STATS.maps) {
-    for (const key of ['tris', 'proxy', 'calls']) {
+    for (const key of ['tris', 'far', 'proxy', 'calls']) {
       const b = tight();
       b.map[m.id][key] -= 1;
       const bad = checkBudget(STATS, b);
@@ -71,16 +89,50 @@ test('budget: the glass may cost one draw call more per chunk with a vehicle, an
   assert.ok(checkBudget(grown).some((s) => s.includes('map night draw calls of the body')));
 });
 
-test('budget: the triangles of the fleet are the ones `npm run fleet` prints (the release notes and the README of 1.8.0 print them: task 06)', () => {
-  // `npm run fleet` at the end of wave 18, task 05. The numbers of 1.7.0 (88920 and 106826, 72592 and 40 %) are gone: task 03 made the bodies of the
-  // wrecks, the interiors and the lamps cheaper or dearer, and this task puts wrecks that have not burnt in place of some whole cars and of the scorched
+test('budget: the triangles of the fleet are the ones `npm run fleet` prints (the release notes and the README of 1.8.0 print them: tests/core/releases.test.mjs)', () => {
+  // `npm run fleet` at the end of wave 18, task 06. The numbers of 1.7.0 (88920 and 106826, 72592 and 40 %) are gone: task 03 made the bodies of the
+  // wrecks, the interiors and the lamps cheaper or dearer, and task 05 put wrecks that have not burnt in place of some whole cars and of the scorched
   // ones (they have their cabin, their panes and their small parts, a burnt-out car has none). tests/core/releases.test.mjs holds the text of 1.7.0 to
-  // the numbers of 1.7.0; the text of 1.8.0 takes these.
-  const tris = (id) => STATS.maps.find((m) => m.id === id).tris;
+  // the numbers of 1.7.0; the text of 1.8.0 takes these, and the far level of this task.
+  const tris = (id) => STATS.maps.find((m) => m.id === id).tris, far = (id) => STATS.maps.find((m) => m.id === id).far;
   assert.equal(tris('block'), 87606);
   assert.equal(tris('night'), 100386);
+  assert.equal(far('block'), 14912, 'the far level of the block');
+  assert.equal(far('night'), 18344, 'the far level of the night map');
   assert.equal(STATS.models.reduce((s, m) => s + m.parked, 0), 76522);
+  assert.equal(STATS.models.reduce((s, m) => s + m.far.parked, 0), 12288, 'the thirteen whole models at the far level');
   assert.equal(Math.round(STATS.models.reduce((s, m) => s + m.wheels, 0) / STATS.models.reduce((s, m) => s + m.parked, 0) * 100), 41, 'the wheels are 41 % of them');
+});
+
+test('budget: the ceilings of FLEET_BUDGET are what the cars cost at the end of wave 18 plus 10 % (rounded up to ten), no more: lowered with the cars', () => {
+  // 1.7.0 left them at the base of 1.6.0 (92544 triangles for the thirteen models, 113148 on the block): 21 % over what the cars cost
+  const ok = (what, ceiling, actual) => assert.ok(ceiling >= actual && ceiling <= actual * 1.1 + 10, `${what}: the ceiling ${ceiling} against ${actual} (at most ${Math.floor(actual * 1.1 + 10)})`);
+  for (const m of STATS.models) {
+    const b = FLEET_BUDGET.model[m.id];
+    ok(m.id + ' parked', b.parked, m.parked); ok(m.id + ' burnt', b.burnt, m.burnt);
+    // a wreck that has not burnt may cost what a whole car may (tests/core/fleet.test.mjs): the ceiling of the whole car, over what the wreck costs
+    ok(m.id + ' wrecked (the ceiling of the whole car)', b.wrecked, m.parked); assert.ok(m.wrecked <= b.wrecked, m.id + ' wrecked');
+    for (const s of ['parked', 'burnt', 'wrecked']) ok(m.id + ' far ' + s, b.far[s], m.far[s]);
+    assert.equal(b.proxy, m.proxy, m.id + ': the proxy has not changed');
+  }
+  for (const m of STATS.maps) {
+    const b = FLEET_BUDGET.map[m.id];
+    ok(m.id + ' tris', b.tris, m.tris); ok(m.id + ' far', b.far, m.far);
+    assert.equal(b.calls, m.cells, m.id + ': one call a chunk');
+    assert.equal(b.proxy, m.proxy, m.id + ': the proxy has not changed');
+  }
+  assert.equal(FLEET_BUDGET.farShare, 0.3, 'a far model is at most 30 % of its near level');
+  assert.equal(FLEET_BUDGET.callsPerCell, 1);
+});
+
+test('budget: a far level that costs more than its share of the near level is over the budget whatever its own ceiling says', () => {
+  const b = tight();
+  const m = STATS.models[0], big = Math.floor(m.parked * FLEET_BUDGET.farShare) + 1;
+  const stats = { ...STATS, models: STATS.models.map((x) => (x === m ? { ...x, far: { ...x.far, parked: big } } : x)) };
+  b.model[m.id].far.parked = big + 100;                       // its own ceiling would let it through
+  const bad = checkBudget(stats, b);
+  assert.equal(bad.length, 1, bad.join('; '));
+  assert.ok(bad[0].includes(`model ${m.id} far parked share of the near level`), bad[0]);
 });
 
 test('budget: the vehicles of the maps are counted by the look the game draws them in: burnt, wrecked and whole, from core/mapgen vehicleLook, the one place that says it', () => {
@@ -113,7 +165,10 @@ test('budget: the clear glass costs one draw call per chunk with a car that has 
   // notes of 1.7.0 print it) the table was { block: 6, night: 6, factory: 2, construction: 1, port: 1, oldtown: 1, airfield: 1, railyard: 0, winter: 0,
   // desert: 0 }. Wave 18, task 05: the wrecks that have not burnt keep part of their panes, and a chunk that had only burnt-out cars has a batch of
   // glass now: the night 6 -> 8, the factory 2 -> 3, the construction site 1 -> 2 (the others as before). The text of 1.8.0 (task 06) prints these.
-  const EXTRA = { block: 6, night: 8, factory: 3, port: 1, oldtown: 1, airfield: 1, construction: 2, railyard: 0, winter: 0, desert: 0 };
+  // Task 06: the glass of a car goes in the chunk of its body (it follows its body from the near level to the far one), not in the chunk of its own box: the
+  // semi and one roadster of the block stood with their body in one chunk and their glass in the next, among the glass of other cars, and the block gets
+  // 7 chunks of glass in place of 6 when every cell is near (a far cell has no glass, so at a distance it is fewer, not more).
+  const EXTRA = { block: 7, night: 8, factory: 3, port: 1, oldtown: 1, airfield: 1, construction: 2, railyard: 0, winter: 0, desert: 0 };
   const got = {};
   for (const m of STATS.maps) got[m.id] = m.calls - FLEET_BUDGET.map[m.id].calls;
   assert.deepEqual(got, EXTRA);
@@ -126,15 +181,17 @@ test('budget: the stand-in of a World for buildVehicle and the default paint of 
   const files = [fileURLToPath(new URL('../../tools/fleet-stats.mjs', import.meta.url)),
     ...fs.readdirSync(dir).filter((n) => n.endsWith('.test.mjs')).map((n) => path.join(dir, n))].filter((f) => f !== here);
   const count = (re) => files.map((f) => [path.basename(f), (fs.readFileSync(f, 'utf8').match(re) || []).length]).filter(([, n]) => n);
-  assert.deepEqual(count(/_addGeo\(mat, geo\) \{/g), [['fleet-stats.mjs', 1]], 'the stand-in of a world');
+  assert.deepEqual(count(/_addGeo\(mat, geo, like\) \{/g), [['fleet-stats.mjs', 1]], 'the stand-in of a world');
   assert.deepEqual(count(/\? 'char' :/g), [['fleet-stats.mjs', 1]], 'a wreck is char, a whole car the first paint of its model');
   assert.deepEqual(count(/look\.paints\[0\]/g), [['fleet-stats.mjs', 1]], 'the first paint of a model');
 });
 
-test('budget: the memory of the vertices counts 56 bytes a vertex and does not grow', () => {
+test('budget: the memory of the vertices counts 56 bytes a vertex, both levels kept, and does not grow past 22.3 MB on the night map (the ceiling too)', () => {
   const night = STATS.maps.find((m) => m.id === 'night');
-  assert.equal(night.bytes, night.tris * 3 * FLEET_BUDGET.bytesPerVertex, 'position, normal, colour, surf, uv: 14 floats, no indices');
+  assert.equal(night.bytes, (night.tris + night.far) * 3 * FLEET_BUDGET.bytesPerVertex, 'position, normal, colour, surf, uv: 14 floats, no indices; the near level and the far one');
   assert.ok(night.bytes <= 22.32e6, 'the night map: ' + night.bytes + ' bytes against 22.3 MB');
+  // the ceiling itself, which the measure is held to (a test above), is under it too: 1.7.0 had 22.3 MB of one level, 1.8.0 has two levels in 22.3
+  for (const [id, b] of Object.entries(FLEET_BUDGET.map)) assert.ok((b.tris + b.far) * 3 * FLEET_BUDGET.bytesPerVertex <= 22.32e6, id + ': the ceiling of its memory is 22.3 MB at most');
   const fat = tight();                                 // as big as the measure, so that the byte count alone can trip it (the wheels of task 02 left the fleet far under the base)
   fat.bytesPerVertex = 55;                              // the vertices got a byte fatter than the budget knows
   assert.ok(checkBudget(STATS, fat).some((s) => s.includes('vertex memory')));

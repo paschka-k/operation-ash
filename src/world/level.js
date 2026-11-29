@@ -13,11 +13,12 @@ import { NavGrid } from '../core/nav.js';
 import { pbrMaterial } from '../render/materials.js';
 import { getScanParts } from '../render/models.js';
 import { lightOnly, writeNothing } from './pool.js';
-import { MAP_HALF } from '../config.js';
+import { MAP_HALF, QUALITY } from '../config.js';
 import { routesFor, onRoute, ROUTE_KEEP_CLEAR } from '../core/routes.js';
 import { generateLayout, pieceSeed } from '../core/mapgen.js';
 import { buildGenerated, placeLayout, MAP_SEEDS } from './mapbuild.js';
 import { buildVehicle } from './fleet.js';
+import { FleetLod } from './fleet/lod.js';
 import { vehicleOf, pickVehicle, placeOf, colliderOf, cabinBoxOf, footprintOf, noseAlongX, quarterOf } from '../core/fleet.js';
 
 const STOREY = 3.4;
@@ -275,9 +276,14 @@ export class World {
   }
 
   // ------------------------------------------------------------- batching
-  _addGeo(mat, geo) {
+  /**
+   * Queue a geometry for the batch of a material. `like` (wave 18, the fleet): another geometry whose box says which chunk this one goes in, in
+   * place of its own, so that the near body, the glass and the far body of a vehicle are always in the same chunk (World.updateFleetLod).
+   */
+  _addGeo(mat, geo, like = null) {
     let list = this.batches.get(mat);
     if (!list) { list = []; this.batches.set(mat, list); }
+    if (like) geo.userData.like = like;
     list.push(geo);
   }
 
@@ -293,18 +299,21 @@ export class World {
     const casters = new Map();   // material side -> geometries that cast a plain shadow
     const solids = [];           // everything opaque, for the ambient occlusion pass
     const chunks = new THREE.Group();
+    const fleetLod = new FleetLod();     // the meshes of the vehicles, by chunk: the near body and glass, the far body (fleet/lod.js)
     for (const [mat, list] of this.batches) {
       if (!list.length) continue;
       const buckets = new Map();
       for (const g of list) {
         g.computeBoundingBox();
-        const b = g.boundingBox;
+        const like = g.userData.like;
+        if (like && !like.boundingBox) like.computeBoundingBox();
+        const b = (like || g).boundingBox;
         const key = Math.floor((b.min.x + b.max.x) / 2 / CHUNK) * 1000 + Math.floor((b.min.z + b.max.z) / 2 / CHUNK);
         let arr = buckets.get(key);
         if (!arr) buckets.set(key, (arr = []));
         arr.push(g);
       }
-      for (const arr of buckets.values()) {
+      for (const [cell, arr] of buckets) {
         const geo = mergeGeometries(arr, false);
         arr.forEach((g) => g.dispose());
         const mesh = new THREE.Mesh(geo, mat);
@@ -324,6 +333,8 @@ export class World {
         mesh.receiveShadow = true;
         mesh.matrixAutoUpdate = false;
         mesh.frustumCulled = true;
+        if (mat === this.m.fleetBody || mat === this.m.fleetGlass) fleetLod.add(cell, mesh, 'near');
+        else if (mat === this.m.fleetBodyFar) fleetLod.add(cell, mesh, 'far');
         chunks.add(mesh);
         this.chunks++;
       }
@@ -337,6 +348,8 @@ export class World {
     }
     if (this.aoProxies.length) { solids.push(...this.aoProxies); this.aoProxies = []; }
     this.root.add(chunks);
+    fleetLod.seal();
+    this.fleetLod = fleetLod;
     this.chunkGroup = chunks;    // dispose() forgets its swap in the occlusion pass
     for (const [side, geos] of casters) this.root.add(shadowCaster(geos, side));
     // The ambient occlusion pass draws depth and normals with one material for everything:
@@ -1343,6 +1356,18 @@ export class World {
   update(dt, time) {}
 
   /**
+   * Show each cell of parked vehicles (a 30 m chunk of the map) at the level of detail its distance from the camera calls for (wave 18, task 06; the
+   * near body with its clear glass, or the far body: fleet/lod.js, core/fleet.js lodStep). `range` is {near, far} in metres, by default the one of the
+   * quality in use (config.js QUALITY[..].fleetLod). Game.frame calls it after the camera has moved and before the frame is drawn. Returns how many
+   * cells changed level.
+   */
+  updateFleetLod(camera, range = null) {
+    if (!this.fleetLod || !this.fleetLod.count) return 0;
+    const r = range || QUALITY[this.game.effectiveQuality ? this.game.effectiveQuality() : this.game.settings.quality].fleetLod;
+    return this.fleetLod.update(camera.position || camera, r);
+  }
+
+  /**
    * Throw the map away (wave 15): its group leaves the scene, and its geometry, its own materials
    * (this.m, this.dm, the skyline, the shapes of the shadow and occlusion passes) and the textures it
    * drew itself are freed; its swap in the occlusion pass goes. The shared texture sets
@@ -1385,6 +1410,7 @@ export class World {
     this.coverIndex = null;
     this.items = [];
     this.batches.clear();
+    this.fleetLod = null;
     this.kindOf = new Map();
     this.m = {};
     this.dm = null;

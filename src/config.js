@@ -6,10 +6,12 @@ export { PLAYER } from './core/rules.js';
 
 // Three presets. The sun and three shadow cascades exist on all of them, only the
 // shadow map size, ambient occlusion, render scale, particles and lens effects change.
+// fleetLod (wave 18): how far from the camera a cell of parked vehicles keeps its near level, in metres: it goes to the far level
+// past `far` and comes back inside `near` (core/fleet.js lodStep; the gap is the hysteresis). A cell is 30 m across.
 export const QUALITY = {
-  low:    { label: 'low',    renderScale: 0.75, shadow: 1024, ao: false, aoScale: 0,   bloom: false, smaa: true, msaa: 0, particles: 0.25, aniso: 4,  ca: 0,     shadowType: 'pcf', rays: 0,  raysStrength: 0 },
-  medium: { label: 'medium', renderScale: 1.0,  shadow: 2048, ao: true,  aoScale: 0.5, bloom: true,  smaa: true, msaa: 0, particles: 0.6,  aniso: 8,  ca: 0,     shadowType: 'pcf', rays: 8,  raysStrength: 0.36 },
-  high:   { label: 'high',   renderScale: 1.0,  shadow: 4096, ao: true,  aoScale: 1,   bloom: true,  smaa: true, msaa: 4, particles: 1.0,  aniso: 16, ca: 0.012, shadowType: 'pcf', rays: 20, raysStrength: 0.42 },
+  low:    { label: 'low',    renderScale: 0.75, shadow: 1024, ao: false, aoScale: 0,   bloom: false, smaa: true, msaa: 0, particles: 0.25, aniso: 4,  ca: 0,     shadowType: 'pcf', rays: 0,  raysStrength: 0,    fleetLod: { near: 16, far: 20 } },
+  medium: { label: 'medium', renderScale: 1.0,  shadow: 2048, ao: true,  aoScale: 0.5, bloom: true,  smaa: true, msaa: 0, particles: 0.6,  aniso: 8,  ca: 0,     shadowType: 'pcf', rays: 8,  raysStrength: 0.36, fleetLod: { near: 22, far: 28 } },
+  high:   { label: 'high',   renderScale: 1.0,  shadow: 4096, ao: true,  aoScale: 1,   bloom: true,  smaa: true, msaa: 4, particles: 1.0,  aniso: 16, ca: 0.012, shadowType: 'pcf', rays: 20, raysStrength: 0.42, fleetLod: { near: 28, far: 34 } },
 };
 export const QUALITY_ORDER = ['low', 'medium', 'high'];
 

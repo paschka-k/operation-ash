@@ -242,6 +242,21 @@ export function cabinBoxOf(id, yaw = 0) {
 }
 
 /**
+ * The level of detail of a cell of parked vehicles (wave 18): `prevNear` is what the last frame drew (true: the near level, with the
+ * interiors, the mirrors, the arches and the clear glass; false: the far one, plain and opaque), `dist` how far the camera is from
+ * the cell (metres), `range` the two thresholds of the quality in use (config.js QUALITY[..].fleetLod). Nearer than `near`: the near
+ * level; farther than `far`: the far one; in between the cell keeps what it had, so a camera that shakes about the edge switches
+ * nothing. A distance that is not a number changes nothing. Throws when `near` is not below `far` (there would be no gap).
+ */
+export function lodStep(prevNear, dist, range) {
+  const { near, far } = range || {};
+  if (!(near > 0) || !(far > near)) throw new RangeError('lodStep: near must be a positive number below far, got ' + JSON.stringify(range));
+  if (dist <= near) return true;
+  if (dist >= far) return false;
+  return !!prevNear;
+}
+
+/**
  * The threshold of the bloom pass of the renderer (render/pipeline.js _applyGrade), by day and on a night atmosphere:
  * a pixel brighter than it glows. The lamps of the fleet are tuned between the two (world/fleet/surfaces.js LAMPS, their
  * brightness in HDR: above night with a margin, under day), so the renderer and the lamp tests read the pair from here
@@ -250,47 +265,54 @@ export function cabinBoxOf(id, yaw = 0) {
 export const BLOOM_THRESHOLD = { day: 3.0, night: 1.2 };
 
 /**
- * What the parked vehicles may cost, at most (the numbers of commit 1034fec, before wave 17; tools/fleet-stats.mjs
- * measures them and tests/tools/fleet-budget.test.mjs fails when one is passed).
- *   model[id]   triangles of the whole model (parked: its body and wheels, with the glass when it has any), of the
+ * What the parked vehicles may cost, at most. Wave 18, task 06: the ceilings are the numbers of the code as it stands at the end of wave 18 (what
+ * `npm run fleet` measures: the interiors, the wheels, the glass and the wrecks all counted) plus 10 %, not the numbers of commit 1034fec
+ * (before wave 17) any more: the budget follows the cars down. tools/fleet-stats.mjs measures them and tests/tools/fleet-budget.test.mjs fails when
+ * one is passed. The fleet has two levels of detail (vehicleGeometry lod 'near' and 'far'; the game shows one of them in every 30 m cell by the
+ * distance of the camera, lodStep), so each number comes in two.
+ *   model[id]   triangles of the whole model at the near level (parked: its body and wheels, with the glass when it has any), of the
  *               burnt-out one (burnt), of the wreck that has not burnt (wrecked: a whole car with some panes gone and flat tyres,
- *               so it may cost what a whole one may), and of its low proxy hull for the shadow maps and the occlusion pass (proxy)
- *   map[id]     triangles of all the vehicles of the map in the main pass (tris), draw calls they cost, one per chunk
- *               of 30 m that has a vehicle in it (calls), and their proxy shapes (proxy)
+ *               so it may cost what a whole one may), and of its low proxy hull for the shadow maps and the occlusion pass (proxy);
+ *               far: the three of the far level
+ *   farShare    the share of its near level a far model may cost at most (a test of the models, whatever the ceiling above says)
+ *   map[id]     triangles of all the vehicles of the map at the near level, every cell near, the most a frame can draw of them (tris), the
+ *               same at the far level (far), the draw calls of the near body, one per chunk of 30 m that has a vehicle in it (calls; the far
+ *               level draws as many and has no glass), and the proxy shapes (proxy)
  *   callsPerCell   the draw calls a chunk with a vehicle may cost more than it did: the transparent glass is a batch of
- *                  its own and cannot be merged with the opaque body
+ *                  its own and cannot be merged with the opaque body (the far level has none)
  *   bytesPerVertex  position, normal, colour, surf and uv: the fleet's vertices are not indexed, so the memory is
- *                   tris * 3 * 56 bytes (19.0 MB on the block, 22.3 MB on the night map)
+ *                   (tris + far) * 3 * 56 bytes, both levels being kept (21.9 MB at the ceiling on the night map, which is the most)
  */
 export const FLEET_BUDGET = {
   callsPerCell: 1,
   bytesPerVertex: 56,
+  farShare: 0.3,
   model: {
-    semi: { parked: 12824, burnt: 14132, wrecked: 12824, proxy: 328 },
-    roadster08: { parked: 6360, burnt: 7996, wrecked: 6360, proxy: 284 },
-    roadster17: { parked: 6680, burnt: 8524, wrecked: 6680, proxy: 300 },
-    roadster26: { parked: 6864, burnt: 8908, wrecked: 6864, proxy: 300 },
-    model3: { parked: 6444, burnt: 8420, wrecked: 6444, proxy: 316 },
-    modelS: { parked: 6180, burnt: 8096, wrecked: 6180, proxy: 332 },
-    modelX: { parked: 7184, burnt: 9244, wrecked: 7184, proxy: 332 },
-    modelY: { parked: 6556, burnt: 8368, wrecked: 6556, proxy: 316 },
-    badger: { parked: 5688, burnt: 7260, wrecked: 5688, proxy: 316 },
-    cyberbus: { parked: 7416, burnt: 9068, wrecked: 7416, proxy: 524 },
-    cyber3: { parked: 6092, burnt: 7948, wrecked: 6092, proxy: 316 },
-    cyberroadster: { parked: 8076, burnt: 8400, wrecked: 8076, proxy: 316 },
-    cybertruck: { parked: 6180, burnt: 8188, wrecked: 6180, proxy: 348 },
+    semi: { parked: 9740, burnt: 9270, wrecked: 9740, proxy: 328, far: { parked: 1000, burnt: 980, wrecked: 980 } },
+    roadster08: { parked: 5700, burnt: 5710, wrecked: 5700, proxy: 284, far: { parked: 1260, burnt: 1120, wrecked: 1120 } },
+    roadster17: { parked: 6070, burnt: 5280, wrecked: 6070, proxy: 300, far: { parked: 980, burnt: 980, wrecked: 980 } },
+    roadster26: { parked: 6770, burnt: 5990, wrecked: 6770, proxy: 300, far: { parked: 920, burnt: 920, wrecked: 920 } },
+    model3: { parked: 5860, burnt: 5140, wrecked: 5860, proxy: 316, far: { parked: 1130, burnt: 1130, wrecked: 1130 } },
+    modelS: { parked: 6020, burnt: 5230, wrecked: 6020, proxy: 332, far: { parked: 1100, burnt: 1100, wrecked: 1100 } },
+    modelX: { parked: 6810, burnt: 5820, wrecked: 6810, proxy: 332, far: { parked: 1140, burnt: 1140, wrecked: 1140 } },
+    modelY: { parked: 6000, burnt: 5190, wrecked: 6000, proxy: 316, far: { parked: 1120, burnt: 1120, wrecked: 1120 } },
+    badger: { parked: 5520, burnt: 4760, wrecked: 5520, proxy: 316, far: { parked: 770, burnt: 770, wrecked: 770 } },
+    cyberbus: { parked: 7460, burnt: 6040, wrecked: 7460, proxy: 524, far: { parked: 1150, burnt: 1150, wrecked: 1150 } },
+    cyber3: { parked: 5340, burnt: 4640, wrecked: 5340, proxy: 316, far: { parked: 780, burnt: 780, wrecked: 780 } },
+    cyberroadster: { parked: 7300, burnt: 6320, wrecked: 7300, proxy: 316, far: { parked: 1330, burnt: 1330, wrecked: 1330 } },
+    cybertruck: { parked: 5630, burnt: 4950, wrecked: 5630, proxy: 348, far: { parked: 910, burnt: 910, wrecked: 910 } },
   },
   map: {
-    block: { tris: 113148, calls: 7, proxy: 4960 },
-    port: { tris: 32240, calls: 3, proxy: 1216 },
-    factory: { tris: 23592, calls: 3, proxy: 900 },
-    oldtown: { tris: 8076, calls: 1, proxy: 316 },
-    railyard: { tris: 7948, calls: 1, proxy: 316 },
-    airfield: { tris: 23420, calls: 3, proxy: 932 },
-    winter: { tris: 8400, calls: 1, proxy: 316 },
-    night: { tris: 132808, calls: 8, proxy: 5452 },
-    desert: { tris: 8908, calls: 1, proxy: 300 },
-    construction: { tris: 14780, calls: 2, proxy: 600 },
+    block: { tris: 96370, far: 16410, calls: 7, proxy: 4960 },
+    port: { tris: 23180, far: 4470, calls: 3, proxy: 1216 },
+    factory: { tris: 19040, far: 2950, calls: 3, proxy: 884 },
+    oldtown: { tris: 7300, far: 1330, calls: 1, proxy: 316 },
+    railyard: { tris: 4640, far: 780, calls: 1, proxy: 316 },
+    airfield: { tris: 16310, far: 2820, calls: 3, proxy: 932 },
+    winter: { tris: 6320, far: 1330, calls: 1, proxy: 316 },
+    night: { tris: 110430, far: 20180, calls: 8, proxy: 5452 },
+    desert: { tris: 5990, far: 920, calls: 1, proxy: 300 },
+    construction: { tris: 11390, far: 2240, calls: 2, proxy: 600 },
   },
 };
 

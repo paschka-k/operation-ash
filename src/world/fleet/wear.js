@@ -50,7 +50,7 @@ function distSeg(a, b, p, q) {
  */
 export function applyWear(car) {
   if (!car.burnt) return;
-  breakGlass(car);
+  if (!car.far) breakGlass(car);       // the far level has no shell behind its windows: they are dark paint
   meltLamps(car);
 }
 

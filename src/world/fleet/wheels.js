@@ -197,6 +197,36 @@ export function buildWheel(R, W, o, isBurnt, flat = isBurnt) {
   return m;
 }
 
+// ------------------------------------------------------------------------------------------------ the far level
+/** Sides of the drum a far wheel is: even, with a flat side at the top and at the bottom (corners at 0 and 180 degrees, so that the length of the wheel is its diameter). */
+const FAR_SIDES = 10;
+
+/**
+ * A wheel of the far level (wave 18, task 06): a tyre as a drum of ten sides with its outer face, and the face of the rim on it as a ten-sided
+ * disc of the colour of the rim of the style: 40 triangles instead of 300 to 600. No brake, no spokes, no tread, no inner side (the drum is
+ * inside the body, whose arch the far level does not cut, and what is left to see of it is the tyre under the sill and the disc against the
+ * door). The same axle and the same outer face as buildWheel, so that the two levels put a wheel where the other puts it. A flat tyre (a burnt car
+ * and a wreck) is the same drum: Car has lowered the centre of the wheel to 0.8 of its radius, and what is left under the ground is under the ground.
+ * o.open: the wheel stands outside the body, so its inner face is drawn too.
+ */
+export function buildWheelFar(R, W, o, isBurnt) {
+  const m = new Mesher(), hw = W / 2, seg = FAR_SIDES;
+  const P = (p) => (isBurnt ? burnt(p) : p);
+  const r = R, rimR = Math.min(o.rimR ?? R * 0.68, r * 0.92);
+  const tyrePaint = P(C.tyre), rimPaint = P(COVERED.has(o.style) ? C.aero : (o.rim ?? C.rimSilver));
+  const at = (rad, z, s) => { const a = (s / seg) * TAU; return [rad * Math.cos(a), rad * Math.sin(a), z]; };
+  for (let s = 0; s < seg; s++) {
+    const a0 = (s / seg) * TAU, a1 = ((s + 1) / seg) * TAU, n0 = [Math.cos(a0), Math.sin(a0), 0], n1 = [Math.cos(a1), Math.sin(a1), 0];
+    const A = at(r, -hw, s), B = at(r, -hw, s + 1), Cc = at(r, hw, s + 1), D = at(r, hw, s);
+    m.tri(A, B, Cc, tyrePaint, n0, n1, n1); m.tri(A, Cc, D, tyrePaint, n0, n1, n0);
+    m.tri([0, 0, hw], D, Cc, tyrePaint, [0, 0, 1], [0, 0, 1], [0, 0, 1]);
+    const z = hw + 0.003;
+    m.tri([0, 0, z], at(rimR, z, s), at(rimR, z, s + 1), rimPaint, [0, 0, 1], [0, 0, 1], [0, 0, 1]);
+    if (o.open) m.tri([0, 0, -hw], at(r, -hw, s + 1), at(r, -hw, s), tyrePaint, [0, 0, -1], [0, 0, -1], [0, 0, -1]);
+  }
+  return m;
+}
+
 /** A spoke from radius r0 to r1 at angle a, w0/w1 wide, bent by twist (radians from hub to rim), dished. */
 function spoke(m, paint, a, r0, r1, w0, w1, z0, z1, th, twist = 0, n = 3) {
   const rows = [];

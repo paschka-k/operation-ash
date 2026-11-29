@@ -88,6 +88,17 @@ export const C = {
   wire: { color: 0x2c2826, metal: 0.2, rough: 0.9 },
 };
 
+/**
+ * The panes of the far level (wave 18, task 06): there is no transparent batch in a far cell, so the glass is paint of the body, opaque and
+ * dark, and glossy enough to show the sky at an edge (the material of the body reflects it: fleetMaterial). The two tints of C.glass and
+ * C.clear, darkened the way the cabin behind a pane would darken them. Not in C: the palette test holds every surface of C over a floor,
+ * and a pane is the one thing meant to be dark.
+ */
+export const FAR_PANE = {
+  glass: { color: 0x0b0e12, metal: 0.6, rough: 0.1 },
+  clear: { color: 0x1d272e, metal: 0.55, rough: 0.1 },
+};
+
 /** The darkest a body paint may be, linear luminance (the weights of three.js): a little over the 0.02 of the palette (see the head of this file). */
 const BODY_FLOOR = 0.026;
 /** A colour (sRGB number) no darker than `min` in linear luminance: darker ones are scaled up in linear space, so the hue stays. */

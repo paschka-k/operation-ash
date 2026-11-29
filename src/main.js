@@ -678,6 +678,9 @@ class Game {
       this.menuCamera(dt);
     }
 
+    // wave 18: the cells of parked vehicles show the level of detail their distance from the camera calls for (after the camera has moved)
+    if (this.world) this.world.updateFleetLod(this.gr.camera, QUALITY[this.effectiveQuality()].fleetLod);
+
     if (st !== 'paused' && st !== 'shop') {
       this.fx.update(dt);
       this.audio && this.audio.update(dt);
@@ -792,6 +795,7 @@ class Game {
   /** Dev only: saves the canvas through tools/shot-server.mjs. Needs ?shots in the page address. */
   async shot(name) {
     if (!/[?&]shots(&|$)/.test(location.search)) throw new Error('add ?shots to the page address to use shot()');
+    if (this.world) this.world.updateFleetLod(this.gr.camera, QUALITY[this.effectiveQuality()].fleetLod);   // the camera may have been moved by hand since the last frame
     this.gr.render(0);
     const data = this.canvas.toDataURL('image/jpeg', 0.92);
     const r = await fetch('http://127.0.0.1:5175/shot?name=' + name, { method: 'POST', body: data, headers: { 'Content-Type': 'text/plain' } });

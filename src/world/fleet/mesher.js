@@ -16,6 +16,19 @@ export class Mesher {
     this.pos = []; this.nor = []; this.col = []; this.surf = [];
     this.matrix = null; this.flip = false;
     this.shade = null;       // (x, y, z) -> a factor on the colour of the vertex there (in the frame of this mesher): the occlusion by corners
+    this.coarse = false;     // the far level of a model (wave 18): the small parts are left out, the round ones have fewer sides, a box has no cuts
+  }
+
+  /**
+   * Whether a part of a far model is too small to be seen from where the far level is looked at, by its box (three sizes, the smallest first):
+   * under a quarter of a metre every way, or a rod (its two smaller sizes under 6 cm), or a thin sheet (3 cm) that is no panel (its middle
+   * size under 70 cm). A paint that glows is a lamp and is never left out.
+   */
+  _small(g, paint) {
+    if (paint && paint.glow > 0) return false;
+    g.computeBoundingBox();
+    const b = g.boundingBox, s = [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z].sort((p, q) => p - q);
+    return s[2] < 0.25 || s[1] < 0.06 || (s[0] < 0.03 && s[1] < 0.7);
   }
 
   /** Run fn with every vertex it adds moved by m (after any transform already in force). */
@@ -70,6 +83,7 @@ export class Mesher {
 
   /** A three.js geometry, placed by m, in one paint. shape(x, y, z) may move each vertex (local space). */
   geo(g, paint, m = null, shape = null, skip = null) {
+    if (this.coarse && this._small(g, paint)) { g.dispose(); return; }
     const gg = g.index ? g.toNonIndexed() : g;
     if (!gg.attributes.normal) gg.computeVertexNormals();
     const P = gg.attributes.position, N = gg.attributes.normal;
@@ -94,7 +108,7 @@ export class Mesher {
    * a shade by corners needs vertices there); o.skip: faces left out, of 'px', 'nx', 'py', 'ny', 'pz', 'nz' (a bottom nobody sees).
    */
   box(paint, sx, sy, sz, x, y, z, rx = 0, ry = 0, rz = 0, o = null) {
-    const seg = (o && o.seg) || [1, 1, 1], g = new THREE.BoxGeometry(sx, sy, sz, seg[0], seg[1], seg[2]);
+    const seg = (!this.coarse && o && o.seg) || [1, 1, 1], g = new THREE.BoxGeometry(sx, sy, sz, seg[0], seg[1], seg[2]);
     let skip = null;
     if (o && o.skip) {
       skip = new Set();
@@ -118,6 +132,7 @@ export class Mesher {
 
   /** A flat strip from point a to point b, `width` wide, facing n (a seam laid on a cushion): two triangles. */
   strip(paint, a, b, width, n) {
+    if (this.coarse) return;       // a seam laid on a cushion: not seen from far
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], s = [d[1] * n[2] - d[2] * n[1], d[2] * n[0] - d[0] * n[2], d[0] * n[1] - d[1] * n[0]], l = Math.hypot(...s) || 1, k = width / 2 / l;
     const w = [s[0] * k, s[1] * k, s[2] * k];
     const A = [a[0] - w[0], a[1] - w[1], a[2] - w[2]], B = [b[0] - w[0], b[1] - w[1], b[2] - w[2]], C = [b[0] + w[0], b[1] + w[1], b[2] + w[2]], D = [a[0] + w[0], a[1] + w[1], a[2] + w[2]];
@@ -127,7 +142,7 @@ export class Mesher {
 
   /** A cylinder of radius r (r2 at the far end) and length len along 'x', 'y' or 'z', centred at (x, y, z). */
   cyl(paint, r, len, x, y, z, axis = 'y', seg = 10, r2 = r, open = false) {
-    const g = new THREE.CylinderGeometry(r2, r, len, seg, 1, open);
+    const g = new THREE.CylinderGeometry(r2, r, len, this.coarse ? Math.min(seg, 8) : seg, 1, open);
     if (axis === 'x') g.rotateZ(-Math.PI / 2); else if (axis === 'z') g.rotateX(Math.PI / 2);
     g.translate(x, y, z);
     this.geo(g, paint);

@@ -11,6 +11,9 @@ import { vehicleGeometry, buildVehicle, fleetMaterials } from '../../src/world/f
 import { C, CHAR, bodyPaint, unlit, burnt as burntPaint } from '../../src/world/fleet/surfaces.js';
 import { standIn, paintOf, variantOf } from '../../tools/fleet-stats.mjs';
 import { fleetGlass, fleetMaterial } from '../../src/world/fleet/materials.js';
+import { FleetLod } from '../../src/world/fleet/lod.js';
+import { World } from '../../src/world/level.js';
+import { farLevelOnly } from '../../src/render/pipeline.js';
 
 const OPEN = ['roadster08', 'cyberroadster'];
 const CLOSED = FLEET.map((v) => v.id).filter((id) => !OPEN.includes(id));
@@ -818,4 +821,144 @@ test('wrecked: the wreck, put into a world, gives a body and the panes that are 
   assert.equal(w.casterProxies.length, 1);
   const S = w.batches.get(mats.body)[0].attributes.surf.array;
   for (let i = 2; i < S.length; i += 3) assert.equal(S[i], 0, 'no vertex glows');
+});
+
+// ------------------------------------------------------------------------------------------------ the level of detail of a cell (wave 18, task 06)
+// A 30 m cell of the world with vehicles shows its near set (the body and the clear glass) or its far set (fleetBodyFar), by the distance of the
+// camera (World.updateFleetLod, src/world/fleet/lod.js, core/fleet.js lodStep). The tests put real vehicles through the real World._flush on a stand-in
+// of the world (the way the map is built, without a renderer) and walk a camera past them.
+const MEDIUM = { near: 22, far: 28 };
+
+/** The world's own _flush on a stand-in that has what it touches: the cars given, placed by buildVehicle, merged into chunks, the cells of the levels. */
+function flushed(cars) {
+  const w = Object.create(World.prototype), prepared = [];
+  Object.assign(w, {
+    batches: new Map(), casterProxies: [], aoProxies: [], root: new THREE.Group(), kindOf: new Map(), m: {},
+    gr: { prepareMaterial: (m) => prepared.push(m), swapForAO() {}, removeAOSwap() {} },
+    game: { effectiveQuality: () => 'medium', settings: { quality: 'medium' } },
+  });
+  for (const [id, x, z, state, paint] of cars) buildVehicle(w, id, { x, z, yaw: 0, state, paint });
+  w._flush();
+  return w;
+}
+const shown = (w) => w.chunkGroup.children.filter((m) => m.visible && m.userData.fleetLod);
+const camAt = (x, z, y = 1.6) => ({ position: new THREE.Vector3(x, y, z) });
+
+test('lod: _flush puts the near body and its glass, and the far body, of the vehicles of a chunk in one cell, and the cell starts at the far level', () => {
+  // the semi (x 31.5) and the roadster26 (z -30.2) stand with their glass in the next chunk by the box of the glass: the cell is the body's
+  const w = flushed([['model3', 5, 5, 'parked', 'white'], ['semi', 31.5, 15.5, 'parked', 'white'], ['roadster26', 3.4, -30.2, 'parked', 'red'], ['model3', -8, 4, 'burnt']]);
+  const cells = w.fleetLod.state();
+  assert.equal(cells.length, 4, 'four chunks with a vehicle in them');
+  for (const c of w.fleetLod.cells.values()) {
+    assert.equal(c.far.length, 1, 'one far mesh a cell');
+    assert.ok(c.near.length >= 1 && c.near.length <= 2, 'the near body, and its glass when a car there has panes');
+    assert.ok(c.near.every((m) => m.userData.fleetLod === 'near') && c.far.every((m) => m.userData.fleetLod === 'far'));
+    assert.equal(c.isNear, false, 'every cell starts at the far level: the map is drawn once from above and compiled in it');
+    assert.ok(c.near.every((m) => !m.visible) && c.far.every((m) => m.visible));
+  }
+  // the glass of the semi and of the roadster is in the cell of their body: the cell of each has a glass mesh whose box is that of the body's cell
+  const glassCells = [...w.fleetLod.cells.values()].filter((c) => c.near.some((m) => m.material === w.m.fleetGlass)).length;
+  assert.equal(glassCells, 3, 'a chunk of glass for every chunk with a whole car in it (the burnt one has none)');
+  for (const c of w.fleetLod.cells.values()) for (const m of c.near) assert.ok(m.geometry.boundingBox, 'every mesh has its box');
+  // the meshes are the batches of their materials
+  const mats = fleetMaterials(w);
+  for (const c of w.fleetLod.cells.values()) {
+    assert.ok(c.far.every((m) => m.material === mats.far));
+    assert.ok(c.near.every((m) => m.material === mats.body || m.material === mats.glass));
+  }
+});
+
+test('lod: updateFleetLod gives a cell the near level inside the near threshold, the far level beyond the far one, and keeps what it had between them', () => {
+  const w = flushed([['model3', 5, 5, 'parked', 'white']]);
+  const cell = [...w.fleetLod.cells.values()][0], box = cell.box;
+  const at = (d) => camAt(box.max.x + d, (box.min.z + box.max.z) / 2, 1.6);       // d metres from the box, on the x side, level with its middle
+  assert.equal(w.updateFleetLod(at(10), MEDIUM), 1, 'from far to near: one cell changed');
+  assert.equal(cell.isNear, true);
+  assert.equal(w.updateFleetLod(at(10), MEDIUM), 0, 'nothing changes while nothing moves');
+  assert.equal(w.updateFleetLod(at(25), MEDIUM), 0, '25 m: between the thresholds, it stays near');
+  assert.equal(cell.isNear, true);
+  assert.equal(w.updateFleetLod(at(30), MEDIUM), 1, '30 m: far');
+  assert.equal(w.updateFleetLod(at(25), MEDIUM), 0, '25 m again: between the thresholds, it stays far');
+  assert.equal(cell.isNear, false);
+  assert.equal(w.updateFleetLod(at(20), MEDIUM), 1, '20 m: near again');
+  // the thresholds of the quality in use are the ones in config.js, when none is given: medium 22 / 28
+  const w2 = flushed([['model3', 5, 5, 'parked', 'white']]);
+  assert.equal(w2.updateFleetLod(camAt(5, 5 + 18)), 1, 'medium by default: 17 m from the box of the car is near');
+  w2.game.effectiveQuality = () => 'low';
+  assert.equal(w2.updateFleetLod(camAt(5, 5 + 24)), 1, 'low: 23 m from it is past 20 m, far again');
+});
+
+test('lod: exactly one level of a cell is drawn, whatever the camera does: never both, never neither, and the camera shaking about the threshold does not switch', () => {
+  const w = flushed([['model3', 5, 5, 'parked', 'white'], ['semi', 31.5, 15.5, 'parked', 'white'], ['roadster26', 3.4, -30.2, 'parked', 'red'], ['model3', -8, 4, 'burnt']]);
+  let seed = 12345;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let i = 0; i < 400; i++) {
+    w.updateFleetLod(camAt(-45 + rnd() * 90, -45 + rnd() * 90, 1.6 + rnd() * 2), MEDIUM);
+    for (const c of w.fleetLod.cells.values()) {
+      const near = c.near.filter((m) => m.visible).length, far = c.far.filter((m) => m.visible).length;
+      assert.ok((near === c.near.length && far === 0) || (near === 0 && far === c.far.length), `step ${i}: a cell shows one level whole`);
+      assert.equal(near === c.near.length, c.isNear, 'and the state says which');
+    }
+  }
+  // a camera that shakes 1 m about the near threshold of a cell: from either side, at most one switch
+  const cell = [...w.fleetLod.cells.values()][0], box = cell.box, out = [];
+  for (const start of [10, 40]) {
+    w.updateFleetLod(camAt(box.max.x + start, (box.min.z + box.max.z) / 2), MEDIUM);
+    let switches = 0;
+    for (let i = 0; i < 100; i++) switches += w.updateFleetLod(camAt(box.max.x + 25 + Math.sin(i * 1.3) * 2.9, (box.min.z + box.max.z) / 2), MEDIUM);
+    out.push(switches);
+  }
+  assert.deepEqual(out, [0, 0], 'no switch inside the gap, from either side');
+});
+
+test('lod: a far cell draws one mesh and has no glass: at the start (all far) there is one draw call a cell, and the near level of the same cell has the glass as a second', () => {
+  const w = flushed([['model3', 5, 5, 'parked', 'white'], ['semi', 31.5, 15.5, 'parked', 'white'], ['roadster26', 3.4, -30.2, 'parked', 'red'], ['model3', -8, 4, 'burnt']]);
+  const mats = fleetMaterials(w);
+  assert.equal(shown(w).length, 4, 'four cells, one far mesh each');
+  assert.ok(shown(w).every((m) => m.material === mats.far));
+  assert.ok(!shown(w).some((m) => m.material === mats.glass), 'no glass in a far cell');
+  assert.ok(!shown(w).some((m) => m.material.transparent), 'and nothing transparent, so no sorting of it');
+  w.updateFleetLod(camAt(5, 5), MEDIUM);                       // at the first model3: its cell goes near, and the burnt one beside it (10 m); the semi (24 m) and the roadster (33 m) stay far
+  const near = shown(w).filter((m) => m.userData.fleetLod === 'near');
+  assert.equal(near.length, 3, 'the body and the glass of the white one, the body of the burnt one (it has no panes)');
+  assert.equal(near.filter((m) => m.material === mats.glass).length, 1, 'one glass: the burnt car has none');
+  assert.equal(shown(w).length, 2 + 3, 'two cells far (one call each) and two near (three calls): five draw calls for four cells, and a near cell of whole cars is the only one with two');
+  assert.equal(shown(w).filter((m) => m.material.transparent).length, 1, 'the glass is the one transparent mesh drawn');
+});
+
+test('lod: a cell with only one set (no far mesh) is left as it is, and a level that is not near or far is refused', () => {
+  const lod = new FleetLod(), mesh = (visible = true) => ({ visible, userData: {}, geometry: new THREE.BoxGeometry(1, 1, 1) });
+  const a = mesh(), b = mesh();
+  lod.add('a', a, 'near');
+  lod.add('b', b, 'far');
+  lod.seal();
+  assert.equal(a.visible, true, 'a cell that has only a near set shows it');
+  assert.equal(b.visible, true, 'and one that has only a far set shows that');
+  assert.equal(lod.update(new THREE.Vector3(500, 0, 500), MEDIUM), 0);
+  assert.equal(a.visible && b.visible, true);
+  assert.throws(() => lod.add('c', mesh(), 'middle'), /near or far/);
+});
+
+test('lod: the radar and the roof map of the weather draw one level: farLevelOnly shows the far meshes, hides the near ones, and gives back what it found', () => {
+  const w = flushed([['model3', 5, 5, 'parked', 'white'], ['semi', 31.5, 15.5, 'parked', 'white']]);
+  w.updateFleetLod(camAt(5, 5), MEDIUM);                       // one cell near, one far
+  const was = w.chunkGroup.children.map((m) => m.visible);
+  const give = farLevelOnly(w.root);
+  for (const m of w.chunkGroup.children) assert.equal(m.visible, m.userData.fleetLod === 'far', 'far on, near off: ' + m.userData.fleetLod);
+  assert.equal(shown(w).length, w.fleetLod.count, 'one mesh a cell');
+  give();
+  assert.deepEqual(w.chunkGroup.children.map((m) => m.visible), was, 'the cells are as they were');
+  // and on a group that has no fleet in it nothing changes
+  const g = new THREE.Group(), plain = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)); plain.visible = false; g.add(plain);
+  farLevelOnly(g)();
+  assert.equal(plain.visible, false);
+});
+
+test('lod: dispose frees the far material with the others, and the world forgets its cells', () => {
+  const w = flushed([['model3', 5, 5, 'parked', 'white']]);
+  assert.ok(w.m.fleetBodyFar, 'the far material is in world.m, where World.dispose frees every material');
+  assert.ok(Object.values(w.m).includes(w.m.fleetBodyFar));
+  assert.equal(w.updateFleetLod(camAt(0, 0), MEDIUM) >= 0, true);
+  w.fleetLod = null;
+  assert.equal(w.updateFleetLod(camAt(0, 0), MEDIUM), 0, 'a world without cells has nothing to switch');
 });

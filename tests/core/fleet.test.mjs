@@ -206,36 +206,51 @@ test('fleet: along x or across is one rule, the nearest quarter of the yaw: coll
   assert.throws(() => core.noseAlongX(NaN), /yaw/);
 });
 
-test('fleet: FLEET_BUDGET holds the triangles the fleet cost before wave 17, per model and per map', () => {
+test('fleet: FLEET_BUDGET holds the triangles the fleet costs at the end of wave 18 plus 10 %, near and far level, per model and per map', () => {
   const B = core.FLEET_BUDGET;
-  // the whole, the burnt out and the proxy shape of each model, as measured on commit 1034fec (notes.md, section 6)
+  // The base of 1.6.0 (commit 1034fec: 92544 triangles for the thirteen whole models, 113148 on the block, 132808 on the night map) stood as the ceiling through
+  // 1.7.0, 21 % over what the cars cost. Wave 18, task 06 lowers it to what `npm run fleet` measures at the end of the wave (the thirteen whole models 76522, the
+  // block 87606, the night map 100386; the far level 12288, 14912, 18344) plus 10 %, rounded up to ten. The numbers below are typed from that table.
+  // whole, burnt out and proxy of each model, and the far level's whole, burnt out and wrecked
   const WANT = {
-    semi: [12824, 14132, 328], roadster08: [6360, 7996, 284], roadster17: [6680, 8524, 300], roadster26: [6864, 8908, 300],
-    model3: [6444, 8420, 316], modelS: [6180, 8096, 332], modelX: [7184, 9244, 332], modelY: [6556, 8368, 316],
-    badger: [5688, 7260, 316], cyberbus: [7416, 9068, 524], cyber3: [6092, 7948, 316], cyberroadster: [8076, 8400, 316], cybertruck: [6180, 8188, 348],
+    semi: [9740, 9270, 328, 1000, 980, 980], roadster08: [5700, 5710, 284, 1260, 1120, 1120], roadster17: [6070, 5280, 300, 980, 980, 980],
+    roadster26: [6770, 5990, 300, 920, 920, 920], model3: [5860, 5140, 316, 1130, 1130, 1130], modelS: [6020, 5230, 332, 1100, 1100, 1100],
+    modelX: [6810, 5820, 332, 1140, 1140, 1140], modelY: [6000, 5190, 316, 1120, 1120, 1120], badger: [5520, 4760, 316, 770, 770, 770],
+    cyberbus: [7460, 6040, 524, 1150, 1150, 1150], cyber3: [5340, 4640, 316, 780, 780, 780], cyberroadster: [7300, 6320, 316, 1330, 1330, 1330],
+    cybertruck: [5630, 4950, 348, 910, 910, 910],
   };
   assert.deepEqual(Object.keys(B.model).sort(), [...IDS].sort(), 'a budget for each of the thirteen models');
-  for (const id of IDS) assert.deepEqual([B.model[id].parked, B.model[id].burnt, B.model[id].proxy], WANT[id], id);
-  assert.equal(IDS.reduce((s, id) => s + B.model[id].parked, 0), 92544, 'the thirteen whole models together');
-  // wave 18: the wreck that has not burnt (state 'wrecked') is a whole car with some of its panes gone and flat tyres: it may cost what a whole car
-  // may, not a triangle more, and the three rows of a model are all there
   for (const id of IDS) {
-    assert.deepEqual(Object.keys(B.model[id]).sort(), ['burnt', 'parked', 'proxy', 'wrecked'], id + ': parked, burnt, wrecked and the proxy');
+    const m = B.model[id];
+    assert.deepEqual([m.parked, m.burnt, m.proxy, m.far.parked, m.far.burnt, m.far.wrecked], WANT[id], id);
+  }
+  assert.equal(IDS.reduce((s, id) => s + B.model[id].parked, 0), 84220, 'the thirteen whole models together (76522 and 10 %, each rounded up to ten)');
+  assert.ok(IDS.reduce((s, id) => s + B.model[id].parked, 0) < 92544 * 0.93, 'lower than the base of 1.6.0, by more than 7 %');
+  // wave 18: the wreck that has not burnt (state 'wrecked') is a whole car with some of its panes gone and flat tyres: it may cost what a whole car
+  // may, not a triangle more, and the rows of a model are all there
+  for (const id of IDS) {
+    assert.deepEqual(Object.keys(B.model[id]).sort(), ['burnt', 'far', 'parked', 'proxy', 'wrecked'], id + ': parked, burnt, wrecked, the proxy and the far level');
+    assert.deepEqual(Object.keys(B.model[id].far).sort(), ['burnt', 'parked', 'wrecked'], id + ': the far level in three states');
     assert.equal(B.model[id].wrecked, B.model[id].parked, id + ': a wreck costs what a whole car may');
   }
-  // per map: the triangles of the fleet in the main pass, its draw calls (one per chunk of 30 m with a vehicle), its proxy shapes
+  // a far model is at most 30 % of its near level
+  assert.equal(B.farShare, 0.3);
+  for (const id of IDS) for (const s of ['parked', 'burnt', 'wrecked']) assert.ok(B.model[id].far[s] <= B.model[id][s] * 0.3, id + ' ' + s + ': a far ceiling over 30 % of the near ceiling');
+  // per map: the triangles of the fleet in the main pass at the near level (all cells near), at the far level, its draw calls (one per chunk of 30 m
+  // with a vehicle), its proxy shapes
   const MAPS = {
-    block: [113148, 7, 4960], port: [32240, 3, 1216], factory: [23592, 3, 900], oldtown: [8076, 1, 316], railyard: [7948, 1, 316],
-    airfield: [23420, 3, 932], winter: [8400, 1, 316], night: [132808, 8, 5452], desert: [8908, 1, 300], construction: [14780, 2, 600],
+    block: [96370, 16410, 7, 4960], port: [23180, 4470, 3, 1216], factory: [19040, 2950, 3, 884], oldtown: [7300, 1330, 1, 316], railyard: [4640, 780, 1, 316],
+    airfield: [16310, 2820, 3, 932], winter: [6320, 1330, 1, 316], night: [110430, 20180, 8, 5452], desert: [5990, 920, 1, 300], construction: [11390, 2240, 2, 600],
   };
   assert.deepEqual(Object.keys(B.map).sort(), [...MAP_IDS].sort(), 'a budget for each of the ten maps');
-  for (const id of MAP_IDS) assert.deepEqual([B.map[id].tris, B.map[id].calls, B.map[id].proxy], MAPS[id], id);
-  // the transparent glass is the one thing that may cost a draw call more: one per chunk with a vehicle
+  for (const id of MAP_IDS) assert.deepEqual([B.map[id].tris, B.map[id].far, B.map[id].calls, B.map[id].proxy], MAPS[id], id);
+  // the transparent glass is the one thing that may cost a draw call more: one per chunk with a vehicle (a far chunk has none)
   assert.equal(B.callsPerCell, 1);
-  // the vertices of the fleet on the night map: 22.3 MB at 56 bytes (position, normal, colour, surf, uv)
+  // the vertices of the fleet: 56 bytes (position, normal, colour, surf, uv), and both levels are kept: 21.9 MB at the ceiling on the night map, under the 22.3 MB it was
   assert.equal(B.bytesPerVertex, 56);
-  assert.ok(Math.abs(B.map.night.tris * 3 * B.bytesPerVertex / 1e6 - 22.3) < 0.05, 'the night map: 22.3 MB of vertices');
-  assert.ok(Math.abs(B.map.block.tris * 3 * B.bytesPerVertex / 1e6 - 19.0) < 0.05, 'the block: 19.0 MB of vertices');
+  assert.ok(Math.abs((B.map.night.tris + B.map.night.far) * 3 * B.bytesPerVertex / 1e6 - 21.9) < 0.05, 'the night map: 21.9 MB of vertices at the ceiling');
+  assert.ok((B.map.night.tris + B.map.night.far) * 3 * B.bytesPerVertex <= 22.3e6, 'and not over 22.3 MB');
+  assert.ok(Math.abs((B.map.block.tris + B.map.block.far) * 3 * B.bytesPerVertex / 1e6 - 18.9) < 0.05, 'the block: 18.9 MB at the ceiling');
 });
 
 test('fleet: CABIN gives the closed models their rows of seats, and the two open ones none', () => {
@@ -305,4 +320,68 @@ test('fleet: cabinBoxOf is the box above colliderOf for the same turn: its sizes
   }
   // colliderOf is what it was: the lower box, 0.9 m, no flag, no cabin
   assert.deepEqual(core.colliderOf('model3', 0), { sx: 4.72, sz: 1.85, h: 0.9 });
+});
+
+// ---- wave 18: the level of detail of a cell of parked cars (core/fleet.js lodStep, the thresholds are config.js QUALITY[..].fleetLod)
+test('lodStep: nearer than `near` is the near level, farther than `far` the far one, and in between the state stays as it was', () => {
+  const R = { near: 22, far: 28 };
+  for (const prev of [true, false]) {
+    assert.equal(core.lodStep(prev, 0, R), true, 'in the cell itself: near, whatever it was');
+    assert.equal(core.lodStep(prev, 10, R), true, '10 m');
+    assert.equal(core.lodStep(prev, 22, R), true, 'at the near threshold: near');
+    assert.equal(core.lodStep(prev, 28, R), false, 'at the far threshold: far');
+    assert.equal(core.lodStep(prev, 60, R), false, '60 m');
+    assert.equal(core.lodStep(prev, Infinity, R), false, 'no end to the distance');
+  }
+  // between the two: the state of the last frame stays (the gap is the hysteresis)
+  for (const d of [22.01, 25, 27.99]) {
+    assert.equal(core.lodStep(true, d, R), true, 'near stays near at ' + d);
+    assert.equal(core.lodStep(false, d, R), false, 'far stays far at ' + d);
+  }
+});
+
+test('lodStep: going back and forth round 25 m (between the thresholds) never switches, and one walk through both of them switches once each way', () => {
+  const R = { near: 22, far: 28 };
+  // a camera that shakes round 25 m, from either side: no switch at all
+  for (const start of [true, false]) {
+    let s = start, switches = 0;
+    for (let i = 0; i < 200; i++) {
+      const d = 25 + 2.9 * Math.sin(i * 0.9), next = core.lodStep(s, d, R);
+      if (next !== s) switches++;
+      s = next;
+    }
+    assert.equal(switches, 0, 'a camera shaking round 25 m switches nothing (start ' + start + ')');
+  }
+  // a walk away from 10 m to 40 m in steps of a metre, and back: one switch out (at 28), one switch in (at 22)
+  let s = true; const at = [];
+  for (let d = 10; d <= 40; d++) { const next = core.lodStep(s, d, R); if (next !== s) at.push(['far', d]); s = next; }
+  for (let d = 40; d >= 10; d--) { const next = core.lodStep(s, d, R); if (next !== s) at.push(['near', d]); s = next; }
+  assert.deepEqual(at, [['far', 28], ['near', 22]]);
+  // a single frame that crosses the whole gap in one step still goes the right way
+  assert.equal(core.lodStep(true, 40, R), false);
+  assert.equal(core.lodStep(false, 3, R), true);
+});
+
+test('lodStep: a distance that is not a number leaves the state, and thresholds that do not make a gap throw', () => {
+  const R = { near: 16, far: 20 };
+  assert.equal(core.lodStep(true, NaN, R), true);
+  assert.equal(core.lodStep(false, NaN, R), false);
+  assert.throws(() => core.lodStep(true, 10, { near: 20, far: 16 }), /near/);
+  assert.throws(() => core.lodStep(true, 10, { near: 20, far: 20 }), /near/);
+  assert.throws(() => core.lodStep(true, 10, {}), /near/);
+});
+
+test('fleetLod: every quality has a pair of thresholds, near below far, farther out on a better quality (config.js)', async () => {
+  const { QUALITY, QUALITY_ORDER } = await import('../../src/config.js');
+  let last = 0;
+  for (const name of QUALITY_ORDER) {
+    const L = QUALITY[name].fleetLod;
+    assert.ok(L && L.near > 0 && L.far > L.near, name + ': a gap between the thresholds');
+    assert.ok(L.near > last, name + ': the better the quality, the farther the near level reaches');
+    last = L.near;
+  }
+  assert.deepEqual(QUALITY.medium.fleetLod, { near: 22, far: 28 });
+  assert.deepEqual(QUALITY.low.fleetLod, { near: 16, far: 20 });
+  // a cell is 30 m: the gap is wide enough for a camera to stand in it without switching, and the far threshold stays under two cells
+  for (const name of QUALITY_ORDER) assert.ok(QUALITY[name].fleetLod.far <= 40, name + ': far threshold');
 });

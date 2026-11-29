@@ -5,10 +5,10 @@
 
 import * as THREE from 'three';
 import { lerp, clamp, vnoise, curve, place, MIRROR, sub, cross } from './math.js';
-import { C, CHAR, bodyPaint, burnt, unlit } from './surfaces.js';
+import { C, CHAR, FAR_PANE, bodyPaint, burnt, unlit } from './surfaces.js';
 import { footprintOf } from '../../core/fleet.js';
 import { Mesher } from './mesher.js';
-import { wheelMesher, buildWheel } from './wheels.js';
+import { wheelMesher, buildWheel, buildWheelFar } from './wheels.js';
 import { paneKept, paneBroken } from './wear.js';
 
 /** How far the body may stand out of its ground plan, metres (the ground plan test of the task allows a centimetre). */
@@ -17,6 +17,10 @@ const FIT = 0.006;
 /** The list of a wreck that has not burnt (radians): a roll across and a pitch along, about the height LEAN_ABOUT (m). A burnt one leans 0.012 and 0.008. */
 const LEAN = { roll: 0.02, pitch: -0.01 };
 const LEAN_ABOUT = 0.9;
+
+/** The far level (wave 18, task 06): the stations of its hull are this far apart (the key stations of the builders stay), and a tarpaulin is cut in rows this far apart. */
+export const FAR_STEP = 0.6;
+const FAR_TARP_STEP = 0.45;
 
 /** The glass of a door mirror: reflective and dark, but not a pane (the panes are C.glass and C.clear, which go to the glass geometry). */
 const MIRROR_GLASS = { color: 0x5c646c, metal: 0.9, rough: 0.06 };
@@ -74,17 +78,22 @@ export function flatSection(st, k = {}) {
 // --------------------------------------------------------------------------------------- builder
 /**
  * The builder of one model: the hull, the strips on it, the wheels and the parts, then the geometry and
- * the low hull for the shadow and occlusion passes.
+ * the low hull for the shadow and occlusion passes. o.lod 'far' (wave 18, task 06) builds the model for a camera that is far from it: stations
+ * FAR_STEP apart and no arches, the panes painted dark in the body (no transparent batch), coarse strips, no mirrors, handles, seams, steering
+ * wheel, seat seams or small parts (the Mesher leaves out the small ones of what the builders put in by hand), the wheels as drums, no proxy
+ * hull of its own (the near level's is the one the shadows and the occlusion pass use).
  */
 export class Car {
   constructor(v, o) {
     this.v = v;
+    this.far = o.lod === 'far';
     this.burnt = o.state === 'burnt';
     this.wrecked = o.state === 'wrecked';      // wrecked without having burnt: its own paint, some windows out, flat tyres, a lean, its lamps out
     this.paint = this.burnt ? CHAR : bodyPaint(o.paint);
     this.glassCells = 0;                        // the cells of the hull that are glass, on both sides (_loft counts them)
     this.brokenCells = 0;                       // and how many of them are knocked out
     this.m = new Mesher();          // the body: sinks when the car burnt out
+    this.m.coarse = this.far;
     this.g = new Mesher();          // the panes of glass (only whole cars have any: the windows of a wreck are holes)
     this.mir = new Mesher();        // the door mirrors, the one thing that stands out of the ground plan of the model
     this.w = new Mesher();          // the wheels
@@ -95,14 +104,17 @@ export class Car {
     this.xF = v.length / 2; this.xR = -v.length / 2;
   }
 
-  /** The mesher a paint is built into: the glass tints go to the panes, everything else to the body. */
-  out(paint) { return paint === C.glass || paint === C.clear ? this.g : this.m; }
+  /** The mesher a paint is built into: the glass tints go to the panes, everything else to the body (the far level has no panes: they are its paint). */
+  out(paint) { return !this.far && (paint === C.glass || paint === C.clear) ? this.g : this.m; }
 
   /** Note a part of the car by name ('wiper blade', 'seat', ...): tests and tools read the list from the geometry of the model. */
   part(name, n = 1) { for (let i = 0; i < n; i++) this.parts.push(name); }
 
   /** A paint as this car wears it (burnt: charred, lamps out; wrecked: as it was, but its lamps are out). */
-  p(paint) { return this.burnt ? (paint === this.paint || (paint && paint.body) ? CHAR : burnt(paint)) : this.wrecked ? unlit(paint) : paint; }
+  p(paint) {
+    if (this.far && (paint === C.glass || paint === C.clear)) return paint === C.glass ? FAR_PANE.glass : FAR_PANE.clear;       // opaque, in the body
+    return this.burnt ? (paint === this.paint || (paint && paint.body) ? CHAR : burnt(paint)) : this.wrecked ? unlit(paint) : paint;
+  }
 
   // ------------------------------------------------------------------ hull
   /**
@@ -117,16 +129,16 @@ export class Car {
     this.def = def;
     this.section = def.section || roundSection;
     // stations: the keys, an even step, and close pairs at the edges of the wheel arches
-    const x0 = xs[0], x1 = xs[xs.length - 1], step = def.step ?? 0.16;
+    const x0 = xs[0], x1 = xs[xs.length - 1], step = this.far ? FAR_STEP : (def.step ?? 0.16);
     const set = new Set(xs.map((x) => +x.toFixed(4)));
     for (let x = x0 + step; x < x1 - step * 0.4; x += step) set.add(+x.toFixed(4));
     for (const a of this.axles) {
-      if (a.open) continue;
+      if (a.open || this.far) continue;       // the far level has no arches
       const r = a.ra;
       for (const k of [-1.012, -1, -0.92, -0.7, -0.4, 0, 0.4, 0.7, 0.92, 1, 1.012]) set.add(+(a.x + k * r).toFixed(4));
       if (a.trapezoid) for (const k of [-0.55, 0.55]) set.add(+(a.x + k * r).toFixed(4));
     }
-    for (const x of def.extra || []) set.add(+x.toFixed(4));
+    if (!this.far) for (const x of def.extra || []) set.add(+x.toFixed(4));
     let stations = [...set].filter((x) => x >= x0 - 1e-6 && x <= x1 + 1e-6).sort((a, b) => a - b);
     stations = stations.filter((x, i) => i === 0 || x - stations[i - 1] > 0.003);
     this.stations = stations;
@@ -136,7 +148,7 @@ export class Car {
     this._cap(stations[stations.length - 1], grid[grid.length - 1], 1, def.capF ?? this.paint);
     this._cap(stations[0], grid[0], -1, def.capR ?? this.paint);
     // wheel wells: a dark wall inside each arch so nobody sees through the car
-    for (const a of this.axles) if (!a.open) this._well(a);
+    if (!this.far) for (const a of this.axles) if (!a.open) this._well(a);
     // the low hull for the shadow maps and the occlusion pass
     this._proxyHull();
   }
@@ -154,7 +166,7 @@ export class Car {
     let y = -9;
     for (const a of this.axles) {
       const dx = Math.abs(x - a.x);
-      if (a.open || dx > a.ra + 1e-6) continue;
+      if (a.open || this.far || dx > a.ra + 1e-6) continue;
       let h;
       if (a.trapezoid) h = dx < a.ra * 0.55 ? a.y + a.ra * 0.93 : a.y + a.ra * 0.93 - (dx - a.ra * 0.55) / (a.ra * 0.45) * a.ra * 1.05;
       else h = a.y + Math.sqrt(Math.max(0, a.ra * a.ra - dx * dx)) * (a.rise ?? 1);
@@ -233,13 +245,13 @@ export class Car {
       else { this.m.tri(m(iA), m(iB), m(iC), ip, neg(nA), neg(nB), neg(nC)); this.m.tri(m(iA), m(iC), m(iD), ip, neg(nA), neg(nC), neg(nD)); }
     };
     for (let i = 0; i < N - 1; i++) {
-      const xm = (xs[i] + xs[i + 1]) / 2, mid = this.burnt || this.wrecked ? this.sectionAt(xm) : null;
+      const xm = (xs[i] + xs[i + 1]) / 2, mid = !this.far && (this.burnt || this.wrecked) ? this.sectionAt(xm) : null;
       for (let j = 0; j < K - 1; j++) {
         const f = fn[i][j];
         if (!f) continue;
         let paint = this.paintAt(xm, j);
         const glassy = paint === C.glass || paint === C.clear;
-        const sunk = open(xm, j), hole = this.burnt && glassy;
+        const sunk = open(xm, j), hole = !this.far && this.burnt && glassy;       // the far level has no holes: its windows are dark paint
         if (hole || j === 0) paint = null;      // the glass of a wreck is gone; the underside is not built, nobody sees it
         const A = P(i, j), B = P(i + 1, j), Cc = P(i + 1, j + 1), D = P(i, j + 1);
         const nA = vn(i, j, f), nB = vn(i + 1, j, f), nC = vn(i + 1, j + 1, f), nD = vn(i, j + 1, f);
@@ -247,7 +259,7 @@ export class Car {
           const m = (p) => [p[0], p[1], p[2] * s], mn = (n) => [n[0], n[1], n[2] * s];
           // a wreck that has not burnt has some of its panes knocked out, in coherent patches (wear.js paneBroken); the cell is a hole, and what
           // stands is glass as on a whole car
-          const smash = this.wrecked && glassy && !sunk && paneBroken(xm, mid[j][1], j, s);
+          const smash = !this.far && this.wrecked && glassy && !sunk && paneBroken(xm, mid[j][1], j, s);
           if (glassy && !sunk) { this.glassCells++; if (smash || hole) this.brokenCells++; }
           if (paint && !smash) {
             const pp = this.p(paint), M = this.out(pp);
@@ -261,7 +273,7 @@ export class Car {
         }
       }
     }
-    if (this.burnt || def.inner) this._tub(xs);
+    if ((this.burnt && !this.far) || def.inner) this._tub(xs);
   }
 
   /**
@@ -392,7 +404,8 @@ export class Car {
    * `out` metres proud of the surface.
    */
   side(paint, x0, x1, y0, y1, o = {}) {
-    const out = o.out ?? 0.004, nx = o.nx ?? Math.max(2, Math.ceil(Math.abs(x1 - x0) / 0.1)), ny = o.ny ?? 2;
+    const out = o.out ?? 0.004, ny = this.far ? 1 : (o.ny ?? 2);
+    const nx = this.far ? Math.min(o.nx ?? 99, Math.max(1, Math.ceil(Math.abs(x1 - x0) / FAR_STEP))) : (o.nx ?? Math.max(2, Math.ceil(Math.abs(x1 - x0) / 0.1)));
     const Y0 = typeof y0 === 'function' ? y0 : () => y0, Y1 = typeof y1 === 'function' ? y1 : () => y1;
     const rows = [];
     for (let a = 0; a <= nx; a++) {
@@ -409,7 +422,8 @@ export class Car {
 
   /** A strip on the top from x0 to x1 between half widths z0 and z1 (z0 may be negative: across the middle). */
   top(paint, x0, x1, z0, z1, o = {}) {
-    const out = o.out ?? 0.004, nx = o.nx ?? Math.max(2, Math.ceil(Math.abs(x1 - x0) / 0.1)), nz = o.nz ?? Math.max(1, Math.ceil(Math.abs(z1 - z0) / 0.12));
+    const out = o.out ?? 0.004, nz = this.far ? Math.min(o.nz ?? 99, Math.max(1, Math.ceil(Math.abs(z1 - z0) / 0.5))) : (o.nz ?? Math.max(1, Math.ceil(Math.abs(z1 - z0) / 0.12)));
+    const nx = this.far ? Math.min(o.nx ?? 99, Math.max(1, Math.ceil(Math.abs(x1 - x0) / FAR_STEP))) : (o.nx ?? Math.max(2, Math.ceil(Math.abs(x1 - x0) / 0.1)));
     const rows = [];
     for (let a = 0; a <= nx; a++) {
       const x = lerp(x0, x1, a / nx), row = [];
@@ -459,12 +473,13 @@ export class Car {
    * z0 >= 0 unless both: false), y0..y1 up, `out` metres proud of it.
    */
   end(paint, end, z0, z1, y0, y1, o = {}) {
-    const out = o.out ?? 0.006, nz = o.nz ?? Math.max(1, Math.ceil(Math.abs(z1 - z0) / 0.12));
+    const out = o.out ?? 0.006, nz = this.far ? Math.min(o.nz ?? 99, Math.max(1, Math.ceil(Math.abs(z1 - z0) / 0.5))) : (o.nz ?? Math.max(1, Math.ceil(Math.abs(z1 - z0) / 0.12)));
+    const heights = this.far ? [y0, y1] : [y0, (y0 + y1) / 2, y1];
     const one = (za, zb) => {
       const rows = [];
       for (let b = 0; b <= nz; b++) {
         const z = lerp(za, zb, b / nz), row = [];
-        for (const y of [y0, (y0 + y1) / 2, y1]) {
+        for (const y of heights) {
           const x = this.endX(end, y, z);
           if (x === null) return;
           row.push([x + end * out, y, z]);
@@ -473,7 +488,7 @@ export class Car {
       }
       const pp = this.p(paint), M = this.out(pp);
       for (let b = 0; b < rows.length - 1; b++) {
-        for (let k = 0; k < 2; k++) {
+        for (let k = 0; k < heights.length - 1; k++) {
           const A = rows[b][k], B = rows[b + 1][k], Cc = rows[b + 1][k + 1], D = rows[b][k + 1];
           const t = cross(sub(B, A), sub(D, A));
           if (t[0] * end > 0) M.quad(A, B, Cc, D, pp); else M.quad(A, D, Cc, B, pp);
@@ -507,7 +522,28 @@ export class Car {
     this.axles.push({ x, R, y: R, yDrawn: y, ra: o.ra ?? R + 0.055, trapezoid: o.arch === 'trapezoid', rise: o.rise, wellDepth: o.wellDepth, open: !!o.open, o });
   }
 
+  /**
+   * The wheels of the far level: drums (buildWheelFar), the outer face a few millimetres proud of the widest of the body (a wheel put where the
+   * near level has it would be inside the body, which has no arch here: what would be left of it is the rubber under the sill), no second wheel of
+   * a dual pair (it stands behind the first).
+   */
+  _farWheels() {
+    for (const a of this.axles) {
+      const o = a.o, st = this.stAt(a.x), w = o.w ?? 0.24;
+      const zw = o.z ?? st.hw + 0.004 - w / 2;
+      const key = ['far', o.style, o.rim ? o.rim.color : '', a.R.toFixed(3), w.toFixed(3), (o.rimR ?? a.R * 0.68).toFixed(3), a.open ? 'o' : 'c', this.burnt ? 'b' : 'p'].join('|');
+      const wm = wheelMesher(key, () => buildWheelFar(a.R, w, { ...o, open: a.open }, this.burnt));
+      for (const s of [1, -1]) {
+        const m = place(a.x, a.yDrawn, s * zw);
+        if (s < 0) m.multiply(MIRROR);
+        this.w.merge(wm, m);
+      }
+      a.drop = a.y - a.yDrawn;
+    }
+  }
+
   _wheels() {
+    if (this.far) { this._farWheels(); return; }
     for (const a of this.axles) {
       const o = a.o, st = this.stAt(a.x), w = o.w ?? 0.24;
       const zw = o.z ?? st.hw - w / 2 - (o.inset ?? 0.035);
@@ -537,6 +573,7 @@ export class Car {
    * Built into this.mir, the tail of the body, so that the ground plan of the model can be read without them.
    */
   mirrors(x, y, o = {}) {
+    if (this.far) return;
     y = Math.min(y, this.stAt(x).yt - 0.04);
     const sp = this.sidePoint(x, y);
     if (!sp) return;
@@ -553,6 +590,7 @@ export class Car {
 
   /** Flush handles: a dark slot with a lip at each x, at height y (both sides: two handles for each x). */
   handles(xs, y, o = {}) {
+    if (this.far) return;
     const len = o.len ?? 0.2, h = o.h ?? 0.035;
     for (const x of xs) {
       this.side(o.paint ?? C.trim, x - len / 2, x + len / 2, y - h / 2, y + h / 2, { out: 0.005, nx: 2, ny: 1 });
@@ -562,6 +600,7 @@ export class Car {
 
   /** Door cuts: thin dark lines up the side at each x between heights y0 and y1 (the gaps between the doors). */
   seams(xs, y0, y1, o = {}) {
+    if (this.far) return;
     for (const x of xs) {
       const lean = o.lean ?? 0, w = o.w ?? 0.007;
       this.side(C.seam, x - w / 2, x + w / 2, y0, y1, { out: 0.0025, nx: 1, ny: 3 });
@@ -577,6 +616,14 @@ export class Car {
   seats(x, zs, y, paint, o = {}) {
     const wd = o.w ?? 0.5, back = o.back ?? 0.62;
     const pp = this.burnt ? C.wire : paint;
+    if (this.far) {
+      // a cushion and a back leaning, two boxes (the far level of an open car: the tub and its seats are what is seen into the cockpit)
+      for (const z of zs) {
+        this.m.box(pp, 0.52, 0.14, wd, x, y + 0.06, z);
+        this.m.box(pp, 0.14, back, wd * 0.92, x - 0.27, y + back / 2 + 0.05, z, 0, 0, 0.22);
+      }
+      return;
+    }
     for (const z of zs) {
       this.m.pill(pp, 0.52, 0.14, wd, x, y + 0.06, z, 0, 0, -0.08);
       this.m.pill(pp, 0.14, back, wd * 0.92, x - 0.27, y + back / 2 + 0.05, z, 0, 0, 0.22);
@@ -594,6 +641,7 @@ export class Car {
 
   /** The steering wheel at (x, y, z), its plane leaning back. o.seg: [sides of the rim, segments round it], the cabins use fewer. */
   steering(x, y, z, o = {}) {
+    if (this.far) return;
     const [rs, ts] = o.seg || [5, 14];
     const g = new THREE.TorusGeometry(0.17, 0.018, rs, ts);
     this.m.geo(g, this.p(C.trim), place(x, y, z, 0, Math.PI / 2, 0).multiply(place(0, 0, 0, -0.45, 0, 0)));
@@ -608,7 +656,7 @@ export class Car {
   tarp(x0, paint) {
     const xR = this.stations[0] - 0.05;
     const xs = [];
-    for (let x = x0; x > xR; x -= 0.14) xs.push(x);
+    for (let x = x0; x > xR; x -= this.far ? FAR_TARP_STEP : 0.14) xs.push(x);
     xs.push(xR);
     xs.reverse();
     const wr = (x, y, z) => 0.012 * Math.sin(x * 11 + z * 5) + 0.018 * (vnoise(x * 3.1, y * 3.1, z * 3.1) - 0.5);
@@ -670,7 +718,7 @@ export class Car {
     const fit = Math.max(this._fit(out.pos, 0, nBody), this._fit(panes.pos, 0, panes.pos.length));
     const { geometry, glass } = this.splitGlass(out, panes);
     geometry.computeBoundingBox();
-    const proxy = this._proxyGeometry(sag);
+    const proxy = this.far ? null : this._proxyGeometry(sag);       // the far level takes the one of the near level (set.js)
     // the wheels are the tail of the geometry: wheelTris of its triangles
     return {
       geometry, glass, proxy, triangles: out.triangles + this.g.triangles, wheelTris: this.w.triangles, mirrorTris: this.mir.triangles,

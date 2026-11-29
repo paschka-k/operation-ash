@@ -20,6 +20,22 @@ import { gpuInfo, GRAPHICS_STEPS, PROBE, probeGrid } from '../core/gpu.js';
 import { ATMOSPHERES, atmosphereFor, sunDirection } from '../core/atmosphere.js';
 import { BLOOM_THRESHOLD } from '../core/fleet.js';
 
+/**
+ * Show the far level of the vehicles in `root` and hide the near one (the meshes World._flush tagged, userData.fleetLod), for a shot of the map
+ * from above: the far level is the cheaper and has no clear glass to see through, and one level is drawn whatever state the cells were in.
+ * Returns the function that gives every mesh its visibility back.
+ */
+export function farLevelOnly(root) {
+  const was = [];
+  root.traverse((o) => {
+    const lod = o.userData && o.userData.fleetLod;
+    if (!lod) return;
+    was.push([o, o.visible]);
+    o.visible = lod === 'far';
+  });
+  return () => { for (const [o, v] of was) o.visible = v; };
+}
+
 // The roof map of the weather (buildShelter): cells per side.
 const SHELTER_SIZE = 512;
 
@@ -957,8 +973,9 @@ varying float vMacroUp;`)
     const exposure = r.toneMappingExposure;
     const target = r.getRenderTarget();
     const hidden = [];
-    let rtScene = null, rtOut = null, out = null;
+    let rtScene = null, rtOut = null, out = null, giveBack = null;
     try {
+      giveBack = farLevelOnly(scene);       // wave 18: one level of the vehicles in the picture
       const cam = new THREE.OrthographicCamera(-half, half, half, -half, 1, 100);
       cam.position.set(0, 80, 0);
       cam.up.set(0, 0, -1);
@@ -1002,6 +1019,7 @@ varying float vMacroUp;`)
       console.warn('[map] the picture from above failed:', e && e.message ? e.message : e);
       out = null;
     } finally {
+      if (giveBack) giveBack();
       for (const o of hidden) o.visible = true;
       if (fog) fog.density = density;
       scene.background = background;
@@ -1038,7 +1056,7 @@ varying float vMacroUp;`)
     const clearColor = r.getClearColor(new THREE.Color()), clearAlpha = r.getClearAlpha();
     // half floats: the heights stay heights (no clamp to 0..1) and filter linearly in WebGL2
     const make = () => new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
-    let a = null, b = null, ok = false;
+    let a = null, b = null, ok = false, giveBack = null;
     try {
       let kit = this._shelterKit;
       if (!kit) {
@@ -1073,6 +1091,7 @@ varying float vMacroUp;`)
       a = make(); b = make();
       const t0 = performance.now();
       kit.scene.add(chunks);   // moved over for the shot (the occlusion pass and the shadows are not in it), given back below
+      giveBack = farLevelOnly(chunks);   // wave 18: one level of the vehicles in the roof map
       r.setRenderTarget(a);
       r.setClearColor(0x000000, 0);
       r.clear();
@@ -1093,6 +1112,7 @@ varying float vMacroUp;`)
     } catch (e) {
       console.warn('[weather] the roof map failed, the weather ignores roofs:', e && e.message ? e.message : e);
     } finally {
+      if (giveBack) giveBack();
       if (parent) parent.add(chunks); else if (this._shelterKit) this._shelterKit.scene.remove(chunks);
       r.setRenderTarget(target);
       r.setClearColor(clearColor, clearAlpha);

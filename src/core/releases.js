@@ -17,7 +17,11 @@
 // what the commits of wave 16 say was checked only by emulation or not by ear.
 // 1.7.0: the still-true items of the PROGRESS.md of 1.6.0 (the car windows and the boxes that stuck out are gone from
 // it: wave 17 fixed them) plus what the tasks of wave 17 reported (the extra draw call for the glass, the lamps, the
-// cabins, the box height). The commit stays `null` until the next deploy puts one there.
+// cabins, the box height). The commit stays `null` until the next deploy puts one there: it is 54f472b now (the deploy of 1.7.0).
+// 1.8.0: what the tasks of wave 18 built and reported (.autopilot, "Построено таском 01..06"), nothing else; its known list says first what
+// was not checked on the hardware (the black frame of the Galaxy S21 FE, the safe mode on a card that breaks) and what was noticed and left (the
+// zero specular reflection of the environment outside the cars). The numbers of the fleet in its text are the ones `npm run fleet` prints and the
+// browser measure of task 06 (tests/core/releases.test.mjs holds the text to them, tests/tools/fleet-budget.test.mjs the measure).
 
 /** .autopilot/PROGRESS.md at 9b3cac5 and c4eed2f (the same file), "Не сделано". */
 const NOT_DONE_AT_FIRST = [
@@ -34,9 +38,127 @@ const NOT_DONE_AT_FIRST = [
 
 export const RELEASES = [
   {
+    version: '1.8.0',
+    date: '2026-11-29',
+    commit: null,
+    title: { ru: 'Волна 18: телефон, запуск на Windows, надписи на стенах и машины, которые дальше проще', en: 'Wave 18: phone, launch on Windows, lettering on walls and cars that are simpler far away' },
+    notes: {
+      ru: [
+        'Телефон: палец на кнопке огня теперь тоже двигает камеру, если сдвинуть его дальше небольшого порога. Стрелять и целиться можно одним пальцем, огонь остаётся зажатым. Игра узнаёт телефон по браузеру, а не только по указателю, поэтому сенсорное управление включается и на телефоне с подключённой мышью; `?touch` и `?notouch` в адресе по-прежнему главнее.',
+        'Короткие окна телефона (около 690 × 270 и 818 × 320): радар, здоровье, боезапас и лента убийств не наезжают друг на друга, меню и магазин стоят в две колонки, кошелёк и «Дальше» видны без прокрутки. Инвентарь теперь открывается и на телефоне: значок «≡» в полосе слотов.',
+        'Чёрный кадр: игра проверяет кадр на черноту и, если мир не нарисован, сама снижает графику (полная, облегчённая, безопасная). Потерю графического контекста и ошибку сборки карты она больше не прячет: ошибка сборки возвращает на «Квартал». Страница `?debug` показывает, что игра видит на устройстве; `?safe` включает безопасный режим, `?nosafe` выключает защиту, в настройках есть галочка «Безопасная графика». В безопасном режиме нет виньетки, зерна, красного при уроне и затемнения смерти, а управление и интерфейс работают.',
+        'Запуск на Windows: `tools/play.mjs` находит игру по пути своего файла, а не по текущей папке, поэтому `node "<папка игры>	oolsplay.mjs"` и `npm --prefix "<папка игры>" run play` работают из любой папки (простой `npm run play` без `package.json` в текущей папке по-прежнему отвечает ENOENT, это объяснено в README). `play-windows.cmd` называет папку игры и, если пакетов нет, спрашивает, ставить ли их. Без пакетов игру можно открыть из одного файла `dist/game.html`. В README блок «Первый запуск на Windows».',
+        'Надписи на стенах вписаны в текстуру и в свободный кусок стены: из 220 листов на десяти картах 191 нарисован, остальные сжаты или пропущены. Раньше «ОПАСНО · МИНЫ» резалась краем и висела над проёмом.',
+        'Машины, свет: лак на тёмных машинах блестит и отражает небо (самые тёмные краски подняты, чёрная машина больше не плоская чёрная плоскость). У всех колёс есть тормозной диск и суппорт, у закрытых колпаков они видны через прорези. Зеркала сложены к двери и торчат не больше чем на 8 см. Сиденья со швами и скруглённым краем, приборная панель с козырьком и приборами, воздуховоды, зеркало заднего вида, педали. Сквозные дыры у открытых машин и под кабиной разбитых закрыты, задние фонари стали линзой в рамке.',
+        'Пули попадают в крышу, стёкла и капот выше 0,9 м: у машины появился невидимый верхний ящик только для пуль и взгляда. Движение, укрытия, сетка путей ботов и прыжок по-прежнему считаются по нижнему ящику.',
+        'Разбитые, но не сгоревшие машины: своя краска, вмятины 4-6 см, часть окон выбита, плоские шины, лёгкий крен, фары не горят, ни копоти, ни огня. Такими стали обгоревший металл без огня и каждая четвёртая целая машина. На девяти картах кроме «Квартала» разбитых 11 («Порт», «Промзона», «Аэродром», «Ночной центр», «Стройка»), сгоревших 12, целых 10; на «Квартале» одна разбитая. Внутренняя оболочка сгоревших машин строится только за дырами окон: тело сгоревшей машины на 32-46 % дешевле.',
+        'Деталь по расстоянию: дальние машины рисуются проще, ближние со всеми деталями. Дальняя машина стоит 10-22 % треугольников ближней: колёса барабаны, нет арок, зеркал, салона и мелочей, стёкла тёмная непрозрачная краска кузова. Пороги по расстоянию до клетки с машинами 22 и 28 м на среднем качестве, 16 и 20 м на низком (так на телефоне), 28 и 34 м на высоком; между порогами состояние не меняется, поэтому переключение не мигает. Дальняя клетка рисуется одним вызовом, ближняя клетка целых машин двумя (кузов и прозрачное стекло).',
+        'Игра не тяжелее. Со старта на каждой из десяти карт у машин вызовов отрисовки не больше, чем было в 1.7.0 (на «Квартале» 13 -> 9, на «Ночном центре» 7 -> 6), а треугольников в кадре меньше как минимум на 48 % (на «Квартале» 88 920 -> 45 964, на «Ночном центре» 38 708 -> 17 064). Если бы все клетки были ближними, у машин было бы 87 606 треугольников на «Квартале» и 100 386 на «Ночном центре»; дальний уровень добавляет в памяти ещё 14 912 и 18 344, всё вместе на «Ночном центре» около 20 МБ вершин, меньше прежних 22,3.',
+      ],
+      en: [
+        'Phone: a finger on the fire button now moves the camera too when it is dragged past a small threshold. You can shoot and aim with one finger, and the fire stays held. The game tells a phone by its browser, not only by its pointer, so the touch controls come on even on a phone with a mouse plugged in; `?touch` and `?notouch` in the address still win.',
+        'Short phone windows (about 690 x 270 and 818 x 320): the radar, the health, the ammunition and the kill feed no longer run into each other, the menus and the shop stand in two columns, and the wallet and "Next" are in view without scrolling. The inventory opens on a phone too: the "≡" icon in the strip of slots.',
+        'Black frame: the game checks the frame for black and, when the world is not drawn, lowers the graphics by itself (full, light, safe). It no longer hides the loss of the graphics context or an error while a map is built: a build error returns you to "City Block". The `?debug` page shows what the game sees on the device; `?safe` starts the safe mode, `?nosafe` turns the protection off, and Settings has a "Safe graphics" box. The safe mode has no vignette, grain, red at damage or death fade, and the controls and the interface work.',
+        'Launch on Windows: `tools/play.mjs` finds the game by the path of its own file, not by the current folder, so `node "<game folder>	oolsplay.mjs"` and `npm --prefix "<game folder>" run play` work from any folder (a plain `npm run play` in a folder without `package.json` still answers ENOENT, and the README says so). `play-windows.cmd` names the folder of the game and, when the packages are missing, asks whether to install them. Without packages the game opens from one file, `dist/game.html`. The README has a "First run on Windows" block.',
+        'The lettering on walls fits the texture and a free piece of the wall: of 220 sheets on the ten maps 191 are drawn, the others squeezed or left out. Before, "DANGER · MINES" was cut by the edge and hung over a doorway.',
+        'Cars, light: the lacquer of a dark car shines and reflects the sky (the darkest paints are lifted, a black car is no longer a flat black plane). Every wheel has a brake disc and a calliper; behind the covers they show through the slots. The mirrors are folded to the door and stand out by 8 cm at most. Seats with seams and a rounded edge, a dashboard with a hood and gauges, air vents, a rear-view mirror and pedals. The see-through holes of the open cars and under the cabin of a wreck are closed, and the tail lamps are a lens in a frame.',
+        'Bullets hit the roof, the windows and the bonnet above 0.9 m: a car has an invisible upper box for bullets and the eye only. Movement, cover, the grid of the bots\' paths and jumping still go by the lower box.',
+        'Wrecked cars that have not burnt: their own paint, dents of 4 to 6 cm, part of the windows knocked out, flat tyres, a light list, lamps out, no soot and no fire. Scorched metal without a fire and every fourth whole car became such. On the nine maps other than "City Block" there are 11 wrecked ("Port", "Industrial Zone", "Airfield", "Downtown at Night", "Construction Site"), 12 burnt and 10 whole; "City Block" has one wreck. The inner shell of a burnt car is built only behind the holes of its windows: the body of a burnt car is 32 to 46 % cheaper.',
+        'Level of detail: far cars are drawn simpler, near ones with all their parts. A far car costs 10 to 22 % of the triangles of a near one: drums for wheels, no arches, mirrors, cabin or small parts, the windows a dark opaque paint of the body. The thresholds are the distance to the cell of cars, 22 and 28 m on medium quality, 16 and 20 m on low (so on a phone), 28 and 34 m on high; the state does not change between them, so the switch does not flicker. A far cell is one draw call, a near cell of whole cars two (the body and the clear glass).',
+        'The game is not heavier. From the start of each of the ten maps the cars cost no more draw calls than in 1.7.0 ("City Block" 13 -> 9, "Downtown at Night" 7 -> 6) and at least 48 % fewer triangles in the frame ("City Block" 88 920 -> 45 964, "Downtown at Night" 38 708 -> 17 064). With every cell near the cars would have 87 606 triangles on "City Block" and 100 386 on "Downtown at Night"; the far level adds 14 912 and 18 344 more in memory, and all of it is about 20 MB of vertices on "Downtown at Night", under the 22.3 it was.',
+      ],
+    },
+    changes: {
+      added: [
+        'The far level of a model: `vehicleGeometry(id, {state, paint, tarp, lod: \'far\'})` (cache key `id|state|paint|tarp|far`, the near key and the 56-byte vertex are unchanged). `Car` builds it with stations `FAR_STEP = 0.6` m and no arches, wells, mirrors, handles, seams, steering wheel, cabin or details; the strips are coarse; `Mesher.coarse` leaves out the small parts the body builders put in by hand (`_small`: under 25 cm every way, a rod, a thin sheet that is no panel; a lamp is never left out); the panes are the opaque `FAR_PANE` paints of the body; `buildWheelFar` makes a ten-sided drum of 40 triangles; the far level has no proxy of its own and takes the near one. Each far variant is 10 to 22 % of the triangles of the near one (the test holds 30 %, `FLEET_BUDGET.farShare`).',
+        'Two meshes a cell: `fleetMaterials(w)` returns `{body, far, glass}`, `world.m.fleetBodyFar` is a second material of the same program and uniforms as `fleetBody`; `buildVehicle` puts the far clone (the same seed of wear) into it. `World._addGeo(mat, geo, like)` takes the cell from the box of `like` (the near body), so the three geometries of a place are in one 30 m chunk; `World._flush` registers the meshes in a `FleetLod` (`src/world/fleet/lod.js`) and starts every cell far.',
+        '`World.updateFleetLod(camera, range)` (called by `Game.frame` after the camera has moved and by `shot()`), `lodStep(prevNear, dist, {near, far}) -> boolean` in `src/core/fleet.js` (between the thresholds the state stays) and `QUALITY[..].fleetLod` in `src/config.js` (low 16/20, medium 22/28, high 28/34 m). The distance is from the camera to the box of the near meshes of the cell.',
+        '`farLevelOnly(root)` in `src/render/pipeline.js`: `renderTopDown` (the radar and the big map) and `buildShelter` (the roof map of the weather) show the far level of every cell and give the visibility back.',
+        '`tools/fleet-stats.mjs` counts both levels and the visible one: `far`, `farCalls`, `nearBytes`, `farBytes` per map, `far` per model; `FLEET_BUDGET` has `far`, `farShare`, and the vertex memory is `(tris + far) * 3 * 56`. `golden/body.json` holds the 39 far variants (`id|state|far`: body and wheels).',
+        'Phone (task 01): `createFingers({lookButtons})`, `TOUCH.lookButtons = [\'fire\']`, `TOUCH.buttonLookSlop`, `TOUCH_ACTIONS.inventory` and the "≡" chip of `slotStripLayout`, `isMobile({userAgentData, userAgent, maxTouchPoints})`, the layout of short windows in `styles.css` (HUD up to 360 px high, menu 340, shop 400).',
+        'Graphics (task 04): `GRAPHICS_STEPS = [\'full\', \'lite\', \'safe\']`, `isBlackFrame`, `nextGraphicsStep`, `startStep`, `GameRenderer.probeFrame`, `Game.enterSafeMode`, `createDebugPanel` (`src/ui/debug.js`), `settings.safe`, `?safe`, `?nosafe`, `?debug`.',
+        'Launch and lettering (task 02): `entryFor({hasThree, hasDist})` in `tools/launch-lib.mjs`, `tools/play.mjs --no-window`, `play-windows.cmd` (ASCII only), `src/core/signs.js` (`fitFontPx`, `freeSpan`, `fitSheet`) and `wallSpan` in `src/world/details.js`; `*.cmd text eol=crlf` in `.gitattributes`.',
+        'Cars (tasks 03 and 05): the paint floor (`lifted`), the gloss uniforms `uEnv` and `uRim` of `fleetMaterial`, brake discs and callipers on all wheels, folded mirrors, seats and dashboard (`Mesher.pill`, `Mesher.strip`, `Mesher.shade`), `cabinBoxOf(id, yaw)` and `bulletOnly` boxes (`core/collision.js blocksBody`), the state `wrecked` (`vehicleLook`, `WRECK_QUARTER` in `src/core/mapgen.js`, `wear.paneBroken`, `DENT_MAX_WRECKED = 0.06`).',
+      ],
+      changed: [
+        '`FLEET_BUDGET` is lowered from the base of 1.6.0 to what the cars cost at the end of wave 18 plus 10 % (the thirteen whole models 92544 -> 84220 at most, the actual 76522; "City Block" 113148 -> 96370, actual 87606; "Downtown at Night" 132808 -> 110430, actual 100386); the far level has its own ceilings; the memory of both levels on the night map is at most 21.9 MB.',
+        'The glass of a car goes into the chunk of its body, not of its own box (it follows its body from the near level to the far one): on "City Block" 7 chunks of glass instead of 6 when every cell is near.',
+        'Every cell of cars starts at the far level; the radar picture and the roof map of the weather are taken at the far level.',
+        'Burnt cars: the inner shell is built only behind the holes of the windows (`Car._tub`, `Car.hull`), the underside of a whole car is not built; the body of a burnt car is 32 to 46 % cheaper.',
+        'The brake and the wheel are the same at the near level; the near level of every model is unchanged from task 05 (the golden numbers of the 39 near variants did not move).',
+      ],
+      fixed: [
+        'A finger on the fire button did not move the camera, so shooting and aiming at once was impossible on a phone.',
+        'The touch mode did not switch on in a phone browser with any fine pointer (the HUD stayed the desktop one, on the heavy desktop path); a black world on a phone now has a protection and a diagnostic page, its cause is not settled (see Known).',
+        '`tools/play.mjs` took the folder of the game from the current folder; it takes it from the path of its own file now, and the README explains the ENOENT of `npm run play` in a folder without `package.json`.',
+        'The lettering "DANGER · MINES" and the other sheets were cut by the edge of the texture and hung over doorways.',
+        'Cars: black planes without light, holes through the roof and the floor of open cars and wrecks, red blocks instead of seats, white mud shields blown out, a black pit instead of a cockpit; mirrors stood out of the box by up to 34 cm; a bullet at the roof, the windows or the bonnet above 0.9 m went through the car.',
+      ],
+      removed: [],
+    },
+    known: [
+      {
+        ru: 'Чёрный кадр на Galaxy S21 FE не проверен на железе: причина по коду не установлена (восемь гипотез), построены защита (проба кадра, ступени графики) и страница `?debug`; настоящего телефона в этой сборке не было.',
+        en: 'The black frame on the Galaxy S21 FE was not checked on the hardware: the cause could not be settled from the code (eight hypotheses); the protection (the frame probe, the graphics steps) and the `?debug` page are built; there was no real phone in this build.',
+      },
+      {
+        ru: 'Безопасный режим проверен только на исправной видеокарте: как он работает на карте, которая ломается, неизвестно. Телефон проверен эмуляцией (касания и вид в окне браузера), не настоящим телефоном, Safari и iPhone.',
+        en: 'The safe mode was checked only on a working graphics card: how it works on a card that breaks is unknown. The phone was checked by emulation (touches and the view in a browser window), not on a real phone, in Safari or on an iPhone.',
+      },
+      {
+        ru: 'Звук на слух не проверен: весь синтезированный звук, в том числе ракетомёт и самокат.',
+        en: 'The sound was not checked by ear: all the synthesized sound, the rocket launcher and the scooter included.',
+      },
+      {
+        ru: 'У разбитых машин нет открытых дверей и капота: кузов строится как одна лофтовая оболочка, панели не отделены. Через выбитые окна землю видно в нескольких клетках из 704 вида сверху.',
+        en: 'A wreck has no open doors or bonnet: the body is built as one lofted shell and the panels are not separate. The ground shows through the knocked-out windows in a few of the 704 cells of the view from above.',
+      },
+      {
+        ru: 'Тормоза у закрытых колёс (колпаки с прорезями) видны через прорези, диск стоит за колпаком, вид хуже настоящего открытого колеса.',
+        en: 'The brakes of the covered wheels (covers with slots) show through the slots, the disc stands behind the cover, and it looks worse than a real open wheel.',
+      },
+      {
+        ru: 'Зеркальный блик окружения починен только у машин. У остального мира он равен нулю (копия света для каскадных теней не ставит `material.dfg`, поэтому зеркальная часть освещения окружением везде нулевая): замечено, не исправлено, потому что вид всей игры сменится.',
+        en: 'The specular reflection of the environment is repaired only for the cars. For the rest of the world it is zero (the copy of the lights chunk made for the cascaded shadows never sets `material.dfg`, so the specular part of the light from the environment is nil everywhere): noticed, not fixed, because the look of the whole game would change.',
+      },
+      {
+        ru: 'Если камера рядом со всеми клетками с машинами сразу (бывает на небольших картах), вызовов отрисовки у машин на один-два больше, чем в 1.7.0: «Квартал» 14 вместо 13, «Ночной центр» 16 вместо 14, «Промзона» 6 вместо 5, «Стройка» 4 вместо 3. Разбитые машины сохраняют стёкла, поэтому у клетки с разбитой машиной снова есть прозрачная партия, и стекло считается в клетке своего кузова. Со старта ни одной карты это не касается. Дальний уровень экономит вызов только там, где у ближнего есть стекло: у клетки из одних сгоревших машин вызов один и так.',
+        en: 'When the camera is near every cell of cars at once (it happens on small maps) the cars cost one or two draw calls more than in 1.7.0: "City Block" 14 instead of 13, "Downtown at Night" 16 instead of 14, "Industrial Zone" 6 instead of 5, "Construction Site" 4 instead of 3. Wrecks keep their windows, so a cell with a wreck has a transparent batch again, and the glass is counted in the cell of its body. None of the maps does that from its start. The far level saves a call only where the near level has glass: a cell of burnt cars only is one call anyway.',
+      },
+      {
+        ru: 'У дальнего уровня нет салона, зеркал, арок и мелочей, а тормоза и спицы колёс заменены барабаном: на границе 22 м (16 м на телефоне) смена заметна как «выросли детали».',
+        en: 'The far level has no cabin, mirrors, arches or small parts, and its wheels are drums without spokes or brakes: at the edge of 22 m (16 m on a phone) the switch shows as parts "growing".',
+      },
+      {
+        ru: 'На телефоне фотосканы выключены по умолчанию (включаются в настройках после перезагрузки страницы или `?scans`), качество низкое, пока вы не выберете своё. Полный экран и ландшафт игра просит по первому касанию, браузер вправе отказать.',
+        en: 'On a phone the photoscans are off by default (switched on in Settings after a page reload, or with `?scans`) and the quality is low until you pick your own. The game asks for full screen and landscape on the first tap and the browser may refuse.',
+      },
+      {
+        ru: 'Окна телефона уже 620 пикселей с вырезом экрана в 94 пикселя не вмещают десять оружий и значок «≡» в одну полосу; на самых низких окнах полоса слотов заходит на блок боезапаса, лента убийств на окне 690 × 270 обрезана сверху.',
+        en: 'Phone windows narrower than 620 pixels with a screen cutout of 94 pixels do not hold ten weapons and the "≡" icon in one strip; in the lowest windows the strip of slots reaches the ammunition block, and the kill feed on a 690 x 270 window is cut at the top.',
+      },
+      {
+        ru: 'Лампы машин светятся только на карте «Ночной центр» при среднем и высоком качестве; днём и на низком качестве лампы только окрашены. Салон упрощён, у автобуса и фургона окна дверей непрозрачные.',
+        en: 'The lamps of cars glow only on the "Downtown at Night" map on medium and high quality; by day and on low quality they are only coloured. The cabins are simple, and on the bus and the van the windows of the doors are opaque.',
+      },
+      {
+        ru: 'Машины, как и всё остальное, порождены кодом, не отсканированы. Уровень Unreal Engine 5 (Nanite, Lumen) в WebGL недостижим; игра идёт настолько близко, насколько позволяет WebGL.',
+        en: 'The cars, like the rest, are generated by code and not scanned. Unreal Engine 5 quality (Nanite, Lumen) is out of reach in WebGL; the game goes as far as WebGL allows.',
+      },
+      {
+        ru: 'Погода прячется под всем статическим, что шире примерно полуметра; тоньше не даёт укрытия. Почти каждая волна идёт на новой карте, поэтому карта пересобирается за экраном загрузки перед почти каждой волной. На «Порту» над морем стоит невидимая стена у края набережной: граната отскакивает назад.',
+        en: 'The weather hides under whatever static is wider than about half a metre; anything thinner gives no shelter. Almost every wave is on a new map, so a map is rebuilt behind the loading screen before almost every wave. On "Port" there is an invisible wall over the sea at the edge of the quay: a grenade bounces back.',
+      },
+      {
+        ru: 'Окно «Что нового» выше экрана и листается мышью, клавиатурой и пальцем, геймпадом нет. Видеокарту можно выбрать только под лаунчером. Сервер разработки и лаунчер отдают файлы странице с чужим именем хоста (DNS-rebinding); проверка есть только у `/launcher/*`, и у неё нет теста.',
+        en: 'The "What\'s new" window is taller than the screen: it scrolls with the mouse, the keyboard and a finger but not with a gamepad. The graphics card can be chosen only under the launcher. The development server and the launcher serve files to a page that sends a foreign Host header (DNS rebinding); only `/launcher/*` checks it, and that check has no test.',
+      },
+    ],
+  },
+  {
     version: '1.7.0',
     date: '2026-11-28',
-    commit: null,
+    commit: '54f472b',
     title: { ru: 'Волна 17: машины с прозрачными стёклами, салоном, светом и дешёвыми колёсами', en: 'Wave 17: cars with clear glass, interiors, lamps and cheaper wheels' },
     notes: {
       ru: [

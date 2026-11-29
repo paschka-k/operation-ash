@@ -1,6 +1,8 @@
 // What the parked vehicles cost, measured in Node (wave 17): the triangles of each model (whole, burnt out, wrecked, proxy, wheels),
 // and of the vehicles of each map (how many, in how many chunks, how many draw calls, triangles, vertex bytes), against
-// FLEET_BUDGET of src/core/fleet.js. Exit code 1 when a budget is passed.
+// FLEET_BUDGET of src/core/fleet.js. Exit code 1 when a budget is passed. Wave 18, task 06: every model and every map is counted at both levels
+// of detail: tris and calls are the near level (every cell near: the most a frame can draw of it), far and farCalls the far level, and the
+// vertex memory (bytes) both of them, which the game keeps all the time.
 //
 //   npm run fleet                          the tables, exit 1 over budget
 //   npm run fleet -- --json                the same as JSON
@@ -34,18 +36,22 @@ const bytesOf = (g) => (g ? g.attributes.position.count * Object.values(g.attrib
  */
 export const paintOf = (id, state = 'parked', paint = undefined) => (state === 'burnt' ? 'char' : (paint ?? vehicleOf(id).look.paints[0]));
 /** A model in the dress the budget and the golden numbers count it in: its default paint, no tarpaulin (cached by vehicleGeometry). */
-export const variantOf = (id, state = 'parked') => vehicleGeometry(id, { state, paint: paintOf(id, state), tarp: 0 });
+export const variantOf = (id, state = 'parked', lod = 'near') => vehicleGeometry(id, { state, paint: paintOf(id, state), tarp: 0, lod });
 
 /** The states a model is counted in, as vehicleGeometry knows them. */
 export const STATES = ['parked', 'burnt', 'wrecked'];
 
-/** Every model, whole, burnt out and wrecked (first paint, no tarpaulin): triangles of the body and wheels with the glass, proxy, wheels. */
+/**
+ * Every model, whole, burnt out and wrecked (first paint, no tarpaulin): triangles of the body and wheels with the glass, proxy, wheels; and far, the
+ * same three of the far level (its glass is none: its panes are body).
+ */
 export function measureModels() {
   return FLEET.map((v) => {
     const parked = variantOf(v.id), burnt = variantOf(v.id, 'burnt'), wrecked = variantOf(v.id, 'wrecked');
+    const far = Object.fromEntries(STATES.map((s) => [s, tris(variantOf(v.id, s, 'far').geometry)]));
     return {
       id: v.id, parked: tris(parked.geometry) + tris(parked.glass), burnt: tris(burnt.geometry) + tris(burnt.glass),
-      wrecked: tris(wrecked.geometry) + tris(wrecked.glass),
+      wrecked: tris(wrecked.geometry) + tris(wrecked.glass), far,
       proxy: Math.max(tris(parked.proxy), tris(burnt.proxy), tris(wrecked.proxy)), wheels: parked.wheelTris, glass: tris(parked.glass),
       body: tris(parked.geometry) - parked.wheelTris,
     };
@@ -89,37 +95,48 @@ export function standIn() {
   const prepared = [], batches = new Map();
   return {
     prepared, batches, gr: { prepareMaterial: (m) => prepared.push(m) }, m: {}, kindOf: new Map(), casterProxies: [], aoProxies: [],
-    _addGeo(mat, geo) { if (!batches.has(mat)) batches.set(mat, []); batches.get(mat).push(geo); },
+    // `like`: the geometry whose box says which 30 m cell the batch goes in (World._addGeo): the far body and the glass of a place go where its near body goes
+    _addGeo(mat, geo, like) { if (like) geo.userData.like = like; if (!batches.has(mat)) batches.set(mat, []); batches.get(mat).push(geo); },
   };
 }
 
-/** The chunks of 30 m a batch is merged into by World._flush: the geometries of each, keyed by the middle of the bounding box. */
+/**
+ * The chunks of 30 m a batch is merged into by World._flush: the geometries of each, keyed by the middle of the bounding box (of the geometry
+ * `like` that a far body and a glass pane name, the near body of their place).
+ */
 function chunksOf(list) {
   const buckets = new Map();
   for (const g of list) {
     g.computeBoundingBox();
-    const b = g.boundingBox, key = Math.floor((b.min.x + b.max.x) / 2 / CHUNK) * 1000 + Math.floor((b.min.z + b.max.z) / 2 / CHUNK);
+    const like = g.userData.like;
+    if (like && !like.boundingBox) like.computeBoundingBox();
+    const b = (like || g).boundingBox, key = Math.floor((b.min.x + b.max.x) / 2 / CHUNK) * 1000 + Math.floor((b.min.z + b.max.z) / 2 / CHUNK);
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(g);
   }
   return buckets;
 }
 
-/** One map: how many vehicles, burnt, wrecked, under a tarpaulin, the chunks they stand in, the draw calls, triangles, proxy and vertex bytes. */
+/**
+ * One map: how many vehicles, burnt, wrecked, under a tarpaulin, the chunks they stand in, and the near level: its draw calls (the chunks of the body,
+ * cells, and of the glass), triangles and vertex bytes; the far level: its draw calls (farCalls: one per chunk, as many as cells), triangles (far) and
+ * bytes; the proxy; and bytes, all the vertex memory of both levels.
+ */
 export function measureMap(mapId) {
   const list = mapId === 'block' ? BLOCK : piecesOf(mapId), w = standIn();
   for (const o of list) buildVehicle(w, o.id, { x: o.x, y: o.y, z: o.z, yaw: o.yaw, state: o.state, paint: o.paint, tarp: o.tarp, seed: o.seed });
-  let calls = 0, cells = 0, trisN = 0, bytes = 0;
+  let calls = 0, cells = 0, trisN = 0, nearBytes = 0, farCalls = 0, farTris = 0, farBytes = 0;
   for (const [mat, geos] of w.batches) {
     const n = chunksOf(geos).size;
+    if (mat === w.m.fleetBodyFar) { farCalls = n; for (const g of geos) { farTris += tris(g); farBytes += bytesOf(g); } continue; }
     calls += n;
     if (mat === w.m.fleetBody) cells = n;
-    for (const g of geos) { trisN += tris(g); bytes += bytesOf(g); }
+    for (const g of geos) { trisN += tris(g); nearBytes += bytesOf(g); }
   }
   return {
     id: mapId, vehicles: list.length, burnt: list.filter((o) => o.state === 'burnt').length, wrecked: list.filter((o) => o.state === 'wrecked').length,
     tarp: list.filter((o) => o.tarp).length,
-    cells, calls, tris: trisN, proxy: w.casterProxies.reduce((s, g) => s + tris(g), 0), bytes,
+    cells, calls, tris: trisN, far: farTris, farCalls, proxy: w.casterProxies.reduce((s, g) => s + tris(g), 0), nearBytes, farBytes, bytes: nearBytes + farBytes,
   };
 }
 
@@ -137,15 +154,22 @@ export function checkBudget(stats, budget = FLEET_BUDGET) {
     over(`model ${m.id} burnt`, m.burnt, b.burnt);
     over(`model ${m.id} wrecked`, m.wrecked, b.wrecked);
     over(`model ${m.id} proxy`, m.proxy, b.proxy);
+    // the far level (wave 18, task 06): a share of the near level, and a ceiling of its own
+    for (const s of STATES) {
+      over(`model ${m.id} far ${s}`, m.far[s], b.far[s]);
+      over(`model ${m.id} far ${s} share of the near level`, m.far[s], Math.floor(m[s] * budget.farShare));
+    }
   }
   for (const m of stats.maps) {
     const b = budget.map[m.id];
     if (!b) { bad.push(`map ${m.id}: no budget`); continue; }
     over(`map ${m.id} triangles`, m.tris, b.tris);
+    over(`map ${m.id} far triangles`, m.far, b.far);
+    over(`map ${m.id} draw calls of the far level`, m.farCalls, b.calls);                          // one per chunk, and no glass
     over(`map ${m.id} proxy triangles`, m.proxy, b.proxy);
     over(`map ${m.id} draw calls of the body`, m.cells, b.calls);                                  // one per chunk with a vehicle, as before
     over(`map ${m.id} draw calls of the glass`, m.calls - m.cells, budget.callsPerCell * m.cells);   // at most one more in each of them
-    over(`map ${m.id} vertex memory`, m.bytes, b.tris * 3 * budget.bytesPerVertex, ' bytes');
+    over(`map ${m.id} vertex memory`, m.bytes, (b.tris + b.far) * 3 * budget.bytesPerVertex, ' bytes');       // both levels are kept
   }
   return bad;
 }
@@ -163,7 +187,8 @@ function boxOf(pos, from, to) {
 /**
  * The golden numbers of tests/tools/fleet-golden.test.mjs for the 39 variants (13 models x parked/burnt/wrecked): of the wheels
  * (the tail of the geometry) their vertices and bounding box; of the rest of the body its vertices and bounding box and
- * the vertices and bounding box of the proxy. Boxes are [minx, miny, minz, maxx, maxy, maxz], rounded to 0.1 mm.
+ * the vertices and bounding box of the proxy; and for the far level of each (key + '|far', in body) the vertices and the box of its body and
+ * of its wheels. Boxes are [minx, miny, minz, maxx, maxy, maxz], rounded to 0.1 mm.
  */
 export function goldenNumbers() {
   const wheels = {}, body = {};
@@ -176,6 +201,12 @@ export function goldenNumbers() {
         verts: pos.count - wv, bbox: boxOf(pos.array, 0, (pos.count - wv) * 3),
         proxyVerts: out.proxy.attributes.position.count, proxyBbox: boxOf(out.proxy.attributes.position.array, 0, out.proxy.attributes.position.count * 3),
       };
+      // the far level (wave 18, task 06): its body and its wheels in one entry (it has no proxy of its own, it takes the one of the near level)
+      const far = variantOf(v.id, state, 'far'), fpos = far.geometry.attributes.position, fwv = far.wheelTris * 3;
+      body[key + '|far'] = {
+        verts: fpos.count - fwv, bbox: boxOf(fpos.array, 0, (fpos.count - fwv) * 3),
+        wheelVerts: fwv, wheelBbox: boxOf(fpos.array, (fpos.count - fwv) * 3, fpos.count * 3),
+      };
     }
   }
   return { wheels, body };
@@ -183,7 +214,7 @@ export function goldenNumbers() {
 
 const NOTES = {
   wheels: 'Wheels: the vertices at the tail of the model geometry (all wheels, drawn after the body); the bounding box is theirs.',
-  body: 'Body: every vertex of the model geometry but the wheels; proxyVerts and proxyBbox are the shadow and occlusion hull.',
+  body: 'Body: every vertex of the model geometry but the wheels; proxyVerts and proxyBbox are the shadow and occlusion hull. The entries ending in |far are the far level (wave 18, task 06, 39 more): its body (verts, bbox) and its wheels (wheelVerts, wheelBbox) in one entry, no proxy of its own.',
 };
 /** The text of a golden file: one variant to a line. */
 function goldenText(which, variants) {
@@ -199,20 +230,21 @@ const mb = (b) => (b / 1e6).toFixed(1);
 
 function report(stats, bad) {
   const B = FLEET_BUDGET;
-  console.log('MODELS      triangles                                           budget (max)');
-  console.log('id               whole    burnt  wrecked   proxy  wheels    body   glass |   whole    burnt  wrecked   proxy');
+  console.log('MODELS      triangles, near level (far level: the three in the last columns)       budget (max)');
+  console.log('id               whole    burnt  wrecked   proxy  wheels    body   glass |   whole    burnt  wrecked   proxy | far: whole  burnt wrecked (budget whole)');
   for (const m of stats.models) {
     const b = B.model[m.id] || {};
-    console.log(`${m.id.padEnd(15)}${pad(m.parked, 7)}${pad(m.burnt, 9)}${pad(m.wrecked, 9)}${pad(m.proxy, 8)}${pad(m.wheels, 8)}${pad(m.body, 8)}${pad(m.glass, 8)} |${pad(b.parked ?? '-', 8)}${pad(b.burnt ?? '-', 9)}${pad(b.wrecked ?? '-', 9)}${pad(b.proxy ?? '-', 8)}`);
+    console.log(`${m.id.padEnd(15)}${pad(m.parked, 7)}${pad(m.burnt, 9)}${pad(m.wrecked, 9)}${pad(m.proxy, 8)}${pad(m.wheels, 8)}${pad(m.body, 8)}${pad(m.glass, 8)} |${pad(b.parked ?? '-', 8)}${pad(b.burnt ?? '-', 9)}${pad(b.wrecked ?? '-', 9)}${pad(b.proxy ?? '-', 8)} |${pad(m.far.parked, 11)}${pad(m.far.burnt, 7)}${pad(m.far.wrecked, 8)}${pad(b.far ? b.far.parked : '-', 8)}`);
   }
   const wheelShare = stats.models.reduce((s, m) => s + m.wheels, 0) / stats.models.reduce((s, m) => s + m.parked, 0);
-  console.log(`the thirteen whole models: ${stats.models.reduce((s, m) => s + m.parked, 0)} triangles, ${(wheelShare * 100).toFixed(0)} % of them wheels\n`);
-  console.log('MAPS        vehicles (burnt, wrecked, tarp)  chunks  calls    triangles   proxy     MB |  budget: calls (+glass)   triangles   proxy     MB');
+  const farWhole = stats.models.reduce((s, m) => s + m.far.parked, 0);
+  console.log(`the thirteen whole models: ${stats.models.reduce((s, m) => s + m.parked, 0)} triangles, ${(wheelShare * 100).toFixed(0)} % of them wheels; at the far level ${farWhole}\n`);
+  console.log('MAPS        vehicles (burnt, wrecked, tarp)  chunks  calls    triangles   proxy | far: calls   triangles |     MB (both levels) |  budget: calls (+glass)   triangles    far   proxy     MB');
   for (const m of stats.maps) {
     const b = B.map[m.id] || {};
-    console.log(`${m.id.padEnd(13)}${pad(m.vehicles, 8)} (${m.burnt}, ${m.wrecked}, ${m.tarp})`.padEnd(46) + `${pad(m.cells, 5)}${pad(m.calls, 7)}${pad(m.tris, 13)}${pad(m.proxy, 8)}${pad(mb(m.bytes), 7)} |${pad(b.calls ?? '-', 15)} (+${B.callsPerCell * m.cells})${pad(b.tris ?? '-', 12)}${pad(b.proxy ?? '-', 8)}${pad(b.tris ? mb(b.tris * 3 * B.bytesPerVertex) : '-', 7)}`);
+    console.log(`${m.id.padEnd(13)}${pad(m.vehicles, 8)} (${m.burnt}, ${m.wrecked}, ${m.tarp})`.padEnd(46) + `${pad(m.cells, 5)}${pad(m.calls, 7)}${pad(m.tris, 13)}${pad(m.proxy, 8)} |${pad(m.farCalls, 11)}${pad(m.far, 12)} |${pad(mb(m.bytes), 8)}              |${pad(b.calls ?? '-', 15)} (+${B.callsPerCell * m.cells})${pad(b.tris ?? '-', 12)}${pad(b.far ?? '-', 7)}${pad(b.proxy ?? '-', 8)}${pad(b.tris ? mb((b.tris + b.far) * 3 * B.bytesPerVertex) : '-', 7)}`);
   }
-  console.log(`\nvertex: ${B.bytesPerVertex} bytes (position, normal, colour, surf, uv), no indices`);
+  console.log(`\nvertex: ${B.bytesPerVertex} bytes (position, normal, colour, surf, uv), no indices; both levels are kept in memory (the far level is at most ${B.farShare * 100} % of the near one)`);
   if (bad.length) { console.log('\nOVER THE BUDGET:'); for (const s of bad) console.log('  ' + s); } else console.log('\nwithin the budget');
 }
 

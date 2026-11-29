@@ -4,7 +4,7 @@ import { test, assert } from '../harness.mjs';
 import { RELEASES, renderChangelog, renderReleaseNotes, compareVersions } from '../../src/core/releases.js';
 import { MAP_IDS } from '../../src/core/maps.js';
 import { FLEET } from '../../src/core/fleet.js';
-import { t, setLang, getLang } from '../../src/config.js';
+import { t, setLang, getLang, QUALITY } from '../../src/config.js';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const SECTIONS = ['added', 'changed', 'fixed', 'removed'];
@@ -80,6 +80,10 @@ test('releases: wave 17 names no make, no model and no id of a car in what the p
 // table stands in tests/tools/fleet-budget.test.mjs against the measure): +1 for every 30 m cell with a car that has windows.
 const EXTRA_CALLS = { block: 6, night: 6, factory: 2, port: 1, oldtown: 1, airfield: 1, construction: 1, railyard: 0, winter: 0, desert: 0 };
 
+// Wave 18, task 06: the clear glass goes in the chunk of its body, and the wrecks that have not burnt keep their windows: with every cell near, the extra calls per map
+// as `npm run fleet` counts them (tests/tools/fleet-budget.test.mjs, the same table): the block 7, the night 8, the industrial zone 3, the construction site 2, three maps 1.
+const EXTRA_CALLS_18 = { block: 7, night: 8, factory: 3, port: 1, oldtown: 1, airfield: 1, construction: 2, railyard: 0, winter: 0, desert: 0 };
+
 /** {map name: more draw calls} from a text that says "6 (<names>), 2 (<names>)" in the way of its language. */
 function callsNamed(text, lang) {
   const group = lang === 'ru' ? /на (\d+) \(([^)]*)\)/g : /(\d+) more on \(([^)]*)\)/g, name = lang === 'ru' ? /«([^»]+)»/g : /"([^"]+)"/g;
@@ -99,20 +103,22 @@ test('releases: the notes and the README name the seven maps where the clear gla
     assert.ok(note.includes(lang === 'ru' ? 'на семи картах' : 'on seven maps'), lang + ': says seven');
     assert.ok(!/на этих двух|on these two/.test(note), lang + ': no "these two maps"');
   }
+  // the README is the text of the current release: the table of wave 18 (EXTRA_CALLS_18, below)
   const readme = read('README.md');
   const para = readme.slice(readme.indexOf('Measured:'), readme.indexOf('## Photoscans'));
   const want = {};
-  for (const [id, n] of Object.entries(EXTRA_CALLS)) if (n) want[inGame('en', 'map_' + id)] = n;
+  for (const [id, n] of Object.entries(EXTRA_CALLS_18)) if (n) want[inGame('en', 'map_' + id)] = n;
   assert.deepEqual(callsNamed(para, 'en'), want, 'README');
   assert.ok(para.includes('on seven maps') && !/on both/.test(para), 'README says seven maps, not both');
 });
 
-test('releases: the triangle counts in the record of 1.7.0 and in the README are the ones npm run fleet measures', () => {
-  // tests/tools/fleet-budget.test.mjs holds the measure to the same numbers: the block 113148 -> 88920, the night 132808 -> 106826,
-  // the thirteen whole models 92544 -> 72592
+test('releases: the triangle counts in the record of 1.7.0 are the ones npm run fleet measured at the end of wave 17, and the README (of 1.8.0) takes those of wave 18', () => {
+  // the record of 1.7.0 is the past and keeps its numbers: the block 113148 -> 88920, the night 132808 -> 106826, the thirteen whole models 92544 -> 72592.
+  // tests/tools/fleet-budget.test.mjs holds the measure of wave 18 to the numbers of the README: the block 87606, the night 100386, the thirteen 76522, and
+  // the far level 14912, 18344 and 12288.
   const rec = byVersion('1.7.0'), known = rec.known.map((k) => k.ru + ' ' + k.en).join(' ') + ' ' + rec.changes.changed.join(' '), readme = read('README.md');
   for (const want of ['113 148 -> 88 920', '132 808 -> 106 826', '113148 -> 88920', '132808 -> 106826', '92544 -> 72592']) assert.ok(known.includes(want), 'the record says ' + want);
-  assert.ok(readme.includes('88 920 triangles of cars instead of 113 148') && readme.includes('106 826 instead of 132 808'), 'the README says the same');
+  for (const want of ['87 606 triangles of cars instead of 113 148', '100 386 instead of 132 808', '76 522 triangles at the near level and 12 288 at the far one', '14 912 and 18 344']) assert.ok(readme.includes(want), 'the README says ' + want);
   for (const old of ['88 932', '88932', '72604']) assert.ok(!known.includes(old) && !readme.includes(old), 'the count of ' + old + ' was before the seams of the van were cut');
 });
 
@@ -168,6 +174,7 @@ test('releases: a past deploy names its commit (7 hex, unique), the current one 
   assert.equal(RELEASES[0].commit, null);
   assert.equal(byVersion('1.5.0').commit, 'ad82339', 'the commit that was deployed as 1.5.0');
   assert.equal(byVersion('1.6.0').commit, '447faef', 'the commit that was deployed as 1.6.0');
+  assert.equal(byVersion('1.7.0').commit, '54f472b', 'the commit that was deployed as 1.7.0');
   const seen = new Set();
   for (const r of RELEASES.slice(1)) {
     assert.match(r.commit, /^[0-9a-f]{7}$/, r.version);
@@ -212,6 +219,119 @@ test('releases: the release notes read per release, with known issues only where
   assert.ok(md.includes('## 2.0.0: Second\n\n2030-01-02, this release\n\n- Fast cars\n- New map\n\nKnown issues:\n\n- Rough edge\n'));
   assert.ok(md.includes('## 1.0.0: First\n\n2030-01-01, commit abc1234\n\n- Hello\n'));
   assert.equal(md.split('Known issues:').length, 2);
+});
+
+// ---- 1.8.0 (wave 18)
+// The numbers of the fleet in its text: `npm run fleet` and tests/tools/fleet-budget.test.mjs hold the measure of Node to the first group; the second is the measure of the
+// browser (task 06, `?autostart&noscans`, 1280 x 720, the view from `playerStart`, the draw calls and triangles that the cars add to the frame) and stands in the text only.
+const WAVE18 = {
+  node: ['87 606', '100 386', '14 912', '18 344'],
+  start: { block: [13, 9, '88 920', '45 964'], night: [7, 6, '38 708', '17 064'] },
+  worst: { block: [13, 14], night: [14, 16], factory: [5, 6], construction: [3, 4] },
+};
+const names = (lang, ids) => ids.map((id) => inGame(lang, 'map_' + id));
+
+test('releases: 1.8.0 is the top record, with no commit yet, and 1.7.0 below it has the commit of its deploy', () => {
+  assert.equal(RELEASES[0].version, '1.8.0');
+  assert.equal(RELEASES[0].commit, null);
+  assert.equal(RELEASES[1].version, '1.7.0');
+  assert.equal(RELEASES[1].commit, '54f472b');
+  assert.match(RELEASES[0].date, /^2026-11-29$/, 'the day it was built');
+});
+
+test('releases: 1.8.0 names no make, no model and no id of a car in what the player reads, in either language', () => {
+  const rec = byVersion('1.8.0');
+  const text = [...rec.notes.ru, ...rec.notes.en, rec.title.ru, rec.title.en, ...rec.known.flatMap((k) => [k.ru, k.en])];
+  assert.ok(text.length > 20, 'the text is read');
+  for (const s of text) assert.ok(!MAKE.test(s), 'names a make, a model or an id: ' + s.slice(0, 60));
+  // the developer's list may name the code (ids of the code stay out of it too, except where it quotes a function), but never a make
+  for (const s of Object.values(rec.changes).flat()) assert.ok(!/tesla|тесла|hoffman/i.test(s), 'a make in the changelog: ' + s.slice(0, 60));
+});
+
+test('releases: the numbers of the fleet in the text of 1.8.0 and in the README are the ones npm run fleet prints and the browser measured, in both languages', () => {
+  const rec = byVersion('1.8.0'), readme = read('README.md');
+  for (const lang of ['ru', 'en']) {
+    const notes = rec.notes[lang].join(' '), known = rec.known.map((k) => k[lang]).join(' ');
+    for (const n of WAVE18.node) assert.ok(notes.includes(n), lang + ' notes: ' + n);
+    for (const [id, [from, to, trisFrom, trisTo]] of Object.entries(WAVE18.start)) {
+      const name = inGame(lang, 'map_' + id);
+      assert.ok(notes.includes(name), lang + ' notes name the map ' + name);
+      assert.ok(notes.includes(from + ' -> ' + to) && notes.includes(trisFrom + ' -> ' + trisTo), lang + ' ' + id + ': ' + from + ' -> ' + to + ' calls, ' + trisFrom + ' -> ' + trisTo + ' triangles');
+    }
+    assert.ok(notes.includes('48 %'), lang + ': at least 48 % fewer triangles from the start');
+    // what the cars cost when every cell is near: more than 1.7.0 on four maps, named by the names the game shows, with the numbers
+    for (const [id, [was, now]] of Object.entries(WAVE18.worst)) {
+      const name = inGame(lang, 'map_' + id), at = known.indexOf('«' + name + '» ' + now) >= 0 || known.indexOf('"' + name + '" ' + now) >= 0;
+      assert.ok(at, lang + ' known: ' + name + ' ' + now + ' instead of ' + was);
+      assert.ok(known.includes(lang === 'ru' ? now + ' вместо ' + was : now + ' instead of ' + was), lang + ' known: ' + now + ' instead of ' + was);
+    }
+  }
+  // the README says the same numbers
+  for (const n of WAVE18.node) assert.ok(readme.includes(n), 'README: ' + n);
+  assert.ok(readme.includes('13 -> 9 draw calls and 88 920 -> 45 964 triangles') && readme.includes('7 -> 6 and 38 708 -> 17 064'), 'README: the start of the block and of the night map');
+  // and the worst case of the record is the table that fleet-budget.test.mjs holds: base calls (the cells) plus the glass
+  for (const [id, [was, now]] of Object.entries(WAVE18.worst)) assert.ok(now > was && now - was <= 2, id + ': one or two more than 1.7.0');
+  assert.deepEqual(Object.fromEntries(Object.entries(EXTRA_CALLS_18).filter(([, n]) => n)), { block: 7, night: 8, factory: 3, port: 1, oldtown: 1, airfield: 1, construction: 2 });
+});
+
+test('releases: the thresholds of the level of detail in the text of 1.8.0 and in the README are those of config.js', () => {
+  const rec = byVersion('1.8.0'), readme = read('README.md');
+  const L = (q) => QUALITY[q].fleetLod;
+  const ru = rec.notes.ru.find((s) => s.startsWith('Деталь по расстоянию')), en = rec.notes.en.find((s) => s.startsWith('Level of detail'));
+  assert.ok(ru && en, 'the note of the level of detail');
+  assert.ok(ru.includes(L('medium').near + ' и ' + L('medium').far + ' м на среднем') && ru.includes(L('low').near + ' и ' + L('low').far + ' м на низком') && ru.includes(L('high').near + ' и ' + L('high').far + ' м на высоком'), 'ru thresholds');
+  assert.ok(en.includes(L('medium').near + ' and ' + L('medium').far + ' m on medium') && en.includes(L('low').near + ' and ' + L('low').far + ' m on low') && en.includes(L('high').near + ' and ' + L('high').far + ' m on high'), 'en thresholds');
+  assert.ok(readme.includes(L('medium').near + ' m on medium quality and back at ' + L('medium').far + ' m') && readme.includes(L('low').near + ' and ' + L('low').far + ' m on low') && readme.includes(L('high').near + ' and ' + L('high').far + ' m on high'), 'README thresholds');
+});
+
+test('releases: 1.8.0 says what was not checked or not done, as the tasks reported it', () => {
+  const known = byVersion('1.8.0').known;
+  const has = (lang, ...res) => known.some((k) => res.every((re) => re.test(k[lang])));
+  // the black frame of the Galaxy S21 FE was not checked on the hardware; the protection and the ?debug page are what was built
+  assert.ok(has('ru', /Galaxy S21 FE/, /не проверен на железе/, /\?debug/), 'ru: the black frame');
+  assert.ok(has('en', /Galaxy S21 FE/, /not checked on the hardware/, /`\?debug`/), 'en: the black frame');
+  // the safe mode only on a card that works
+  assert.ok(has('ru', /Безопасный режим проверен только на исправной видеокарте/), 'ru: the safe mode');
+  assert.ok(has('en', /safe mode was checked only on a working graphics card/), 'en: the safe mode');
+  // a wreck has no open doors and no bonnet
+  assert.ok(has('ru', /разбитых машин нет открытых дверей и капота/), 'ru: no open doors');
+  assert.ok(has('en', /wreck has no open doors or bonnet/), 'en: no open doors');
+  // the brakes of the covered wheels show through the slots
+  assert.ok(has('ru', /Тормоза у закрытых колёс/, /прорези/), 'ru: the brakes');
+  assert.ok(has('en', /brakes of the covered wheels/, /slots/), 'en: the brakes');
+  // the specular reflection of the environment is repaired for the cars only, and the rest is noticed, not fixed
+  assert.ok(has('ru', /блик окружения починен только у машин/, /dfg/, /замечено, не исправлено/), 'ru: the reflection');
+  assert.ok(has('en', /reflection of the environment is repaired only for the cars/, /dfg/, /noticed, not fixed/), 'en: the reflection');
+  // the sound by ear, the phone by emulation
+  assert.ok(has('ru', /Звук на слух не проверен/), 'ru: the sound');
+  assert.ok(has('en', /sound was not checked by ear/), 'en: the sound');
+  assert.ok(has('ru', /проверен эмуляцией/), 'ru: the phone by emulation');
+  assert.ok(has('en', /checked by emulation/), 'en: the phone by emulation');
+});
+
+test('releases: the notes of 1.8.0 cover what the tasks built, nothing else: touch, short windows, the black frame and ?debug, launch on Windows, lettering, the cars, the roof, the wrecks, the level of detail', () => {
+  const rec = byVersion('1.8.0');
+  const want = {
+    ru: [/кнопке огня/, /Короткие окна/, /Чёрный кадр/, /\?debug/, /Запуск на Windows/, /Надписи на стенах/, /Машины, свет/, /выше 0,9 м/, /Разбитые, но не сгоревшие/, /Деталь по расстоянию/, /Игра не тяжелее/],
+    en: [/fire button/, /Short phone windows/, /Black frame/, /`\?debug`/, /Launch on Windows/, /lettering on walls/, /Cars, light/, /above 0\.9 m/, /Wrecked cars that have not burnt/, /Level of detail/, /game is not heavier/],
+  };
+  for (const lang of ['ru', 'en']) {
+    const text = rec.notes[lang].join('\n');
+    for (const re of want[lang]) assert.match(text, re, lang + ' notes: ' + re);
+    assert.equal(rec.notes[lang].length, want[lang].length - 1, lang + ': ten notes (the black frame is one of them, in two patterns)');
+  }
+  // 191 of 220 sheets (task 02), 11 wrecked, 12 burnt, 10 whole on nine maps (task 05, D01)
+  assert.ok(rec.notes.ru.join(' ').includes('из 220 листов на десяти картах 191') && rec.notes.en.join(' ').includes('of 220 sheets on the ten maps 191'), '191 of 220');
+  assert.ok(rec.notes.ru.join(' ').includes('разбитых 11') && rec.notes.en.join(' ').includes('11 wrecked'), '11 wrecked');
+});
+
+test('releases: .gitattributes keeps the .cmd files in CRLF, and play-windows.cmd has it in the working tree and nothing else', () => {
+  assert.ok(/^\*\.cmd text eol=crlf$/m.test(read('.gitattributes')), '*.cmd text eol=crlf');
+  const cmd = read('play-windows.cmd'), lines = cmd.split('\n');
+  assert.ok(cmd.includes('\r\n'), 'play-windows.cmd has CRLF');
+  assert.equal(cmd.replace(/\r\n/g, '').includes('\n') || cmd.replace(/\r\n/g, '').includes('\r'), false, 'every line ends in CRLF, none in a bare LF or CR');
+  assert.ok(lines.length > 5);
+  assert.ok(!/[^\x00-\x7f]/.test(cmd), 'plain ASCII (the Russian lines are printed by node from \\u codes)');
 });
 
 test('releases: CHANGELOG.md and RELEASE_NOTES.md match the data (run npm run notes)', () => {
