@@ -68,3 +68,22 @@ test('cover index returns points within the radius only', () => {
   assert.equal(index.near(25, 25, 4).length, 0);
   assert.ok(index.near(0, 0, 6).length > 0);
 });
+
+// ---- wave 18: the cabin box of a car (bulletOnly) is for bullets and the eye: the grid and the cover points do not see it
+test('nav and cover do not see a box that is only for bullets: the grid and the cover points are those of the lower box alone', () => {
+  // a car of the street: the lower box 0.9 m (what walls the bots in) and its cabin above it
+  const lower = makeBox(0, 0.45, 0, 4.7, 0.9, 1.9), cabin = makeBox(-0.4, 1.15, 0, 2.5, 0.5, 1.8, { bulletOnly: true });
+  assert.equal(NavGrid.blocks(cabin), false, 'a bulletOnly box is no obstacle to a walker');
+  assert.equal(NavGrid.blocks(makeBox(-0.4, 1.15, 0, 2.5, 0.5, 1.8)), true, 'the same box without the flag is (it is between 0.42 and 1.7 m)');
+  const a = new NavGrid(30, 1, 0.45), b = new NavGrid(30, 1, 0.45);
+  a.addBox(lower); a.addBox(cabin);
+  b.addBox(lower);
+  assert.deepEqual(Array.from(a.count), Array.from(b.count), 'the same cells are blocked, the same number of times');
+  a.removeBox(cabin);
+  assert.deepEqual(Array.from(a.count), Array.from(b.count), 'and taking the cabin out takes nothing');
+  // a tall box would be cover; a tall bulletOnly one is not
+  const wall = boxFromMinMax(-2, 0, -1, 2, 2.4, 0);
+  assert.ok(generateCoverPoints([wall], b).length >= 6);
+  assert.equal(generateCoverPoints([{ ...wall, bulletOnly: true }], b).length, 0, 'cover is made of boxes that stop a body');
+  assert.deepEqual(generateCoverPoints([lower, cabin], b), generateCoverPoints([lower], b));
+});

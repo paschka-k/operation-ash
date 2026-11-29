@@ -142,17 +142,18 @@ function lugs(m, R, W, seg) {
 // ------------------------------------------------------------------------------------------------ the wheel
 /**
  * One wheel at the origin, its axle along z, the outer face towards +z: tyre (tread and sidewall), rim with
- * the spokes of its style, hub, brake disc and calliper. A burnt wheel has a flat, charred tyre. o.open: the wheel
- * stands outside the body, so nothing of its tyre is left out.
+ * the spokes of its style, hub, brake disc and calliper. A burnt wheel has a flat, charred tyre, and its steel bands showing; a wheel of a
+ * wreck that has not burnt (flat, the fifth argument, without isBurnt) has a flat tyre of its own rubber, no ring, no blades of a drag
+ * tyre. o.open: the wheel stands outside the body, so nothing of its tyre is left out.
  */
-export function buildWheel(R, W, o, isBurnt) {
+export function buildWheel(R, W, o, isBurnt, flat = isBurnt) {
   const m = new Mesher(), hw = W / 2, rimR = o.rimR ?? R * 0.68;
   const P = (p) => (isBurnt ? burnt(p) : p);
-  const flatY = isBurnt ? -R * 0.8 + 0.012 : -9;
+  const flatY = flat ? -R * 0.8 + 0.012 : -9;
   const seg = o.seg ?? tyreSides(R), rseg = seg >= 22 ? 18 : 16;
   tyre(m, R, hw, rimR, seg, P, flatY, !!o.open);
   // tread blocks: shallow grooves across the crown
-  if (!isBurnt && o.tread) lugs(m, R, W, seg);
+  if (!flat && o.tread) lugs(m, R, W, seg);
   // the lip at the face of the rim, a ring facing out
   const face = hw * 0.78, style = o.style || 'spoke5';
   const ring = (r, z, a) => [r * Math.cos(a), r * Math.sin(a), z];

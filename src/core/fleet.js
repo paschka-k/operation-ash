@@ -10,6 +10,8 @@
 //   pickPaint(id, seed)            a paint name of PAINTS that the model comes in
 //   footprintOf(id)                {length, width}: the ground plan of a model, the widest it stands (wave 17)
 //   colliderOf(id, yaw)            {sx, sz, h}: its box along the world axes for a turn of a quarter, 0.9 m high
+//   cabinBoxOf(id, yaw)            {sx, sz, ox, oz, y0, y1}: the cabin above it, from 0.9 m to the roof, for bullets and the eye only (wave 18)
+//   CABIN_BOX[id]                  {x0, x1, half, top}: the cabin of a model in its own frame (nose to +x), what cabinBoxOf turns
 //   quarterOf(yaw), noseAlongX(yaw)  the one rule for which way a thing lies: the nearest quarter of a yaw, and whether its nose is along x
 //   FLEET_BUDGET                   what the fleet may cost: the triangles of each model and of each map, the draw calls
 //   CABIN[id]                      the rows of seats of a closed model (null: an open car)
@@ -196,6 +198,50 @@ export function colliderOf(id, yaw = 0) {
 }
 
 /**
+ * The cabin of each model in its own frame (x along it, the nose to +x, the middle of the model at 0): from x0 to x1 along it,
+ * half the width across it, and the height of its roof (top), metres. It is the part of the model above the lower box (COLLIDER_H):
+ * the glasshouse, from the foot of its rear window to the foot of its windscreen, with the roof and the pillars; of the open cars
+ * the whole cockpit with its roll bar or cage; of the tractor its cab. Every pane of the model above 0.9 m is inside it, and
+ * so is whatever of the body stands above 0.9 m within its length; its top and its half width are the geometry's to the centimetre
+ * (tests/tools/fleet-fit.test.mjs reads them off the built models). The hood and the deck lie outside it where they are low.
+ * It is no ground plan and no obstacle: a box of it is bulletOnly, which bodies, the grid and the cover points do not see.
+ */
+export const CABIN_BOX = {
+  semi: { x0: 0.55, x1: 3.3, half: 1.25, top: 3.95 },
+  roadster08: { x0: -0.86, x1: 0.27, half: 0.75, top: 1.1 },
+  roadster17: { x0: -1.52, x1: 0.3, half: 0.82, top: 1.18 },
+  roadster26: { x0: -1.43, x1: 0.16, half: 0.85, top: 1.16 },
+  model3: { x0: -1.65, x1: 0.86, half: 0.925, top: 1.44 },
+  modelS: { x0: -2.22, x1: 0.51, half: 0.98, top: 1.43 },
+  modelX: { x0: -2.38, x1: 0.83, half: 1.0, top: 1.68 },
+  modelY: { x0: -2.21, x1: 0.9, half: 0.96, top: 1.62 },
+  badger: { x0: -2.45, x1: 1.83, half: 0.975, top: 2.1 },
+  cyberbus: { x0: -5.2, x1: 4.45, half: 1.25, top: 3.0 },
+  cyber3: { x0: -1.45, x1: 1.05, half: 0.96, top: 1.4 },
+  cyberroadster: { x0: -2.375, x1: 0.43, half: 1.05, top: 1.28 },
+  cybertruck: { x0: -0.9, x1: 1.32, half: 1.015, top: 1.79 },
+};
+
+/** Where the nose points for each quarter of a yaw, as a unit step along x and z (quarterOf: 0 to +x, 1 to -z, 2 to -x, 3 to +z). */
+const NOSE = [[1, 0], [0, -1], [-1, 0], [0, 1]];
+
+/**
+ * The cabin of a model whose nose is turned to yaw, as a box above the collider (colliderOf), for a shot and a line of sight and
+ * for nothing else: sx and sz along the world axes, (ox, oz) from the middle of the car to the middle of the box (one of them is 0:
+ * the cabin lies along the nose), y0 the top of the lower box and y1 the roof. Unlike colliderOf the half turn matters: the
+ * cabin is not in the middle of the car, so yaw 0 (nose to +x) and PI (nose to -x) put it on either side of the middle; the yaw
+ * is turned to the nearest quarter (quarterOf: 0 nose to +x, PI/2 nose to -z, PI to -x, -PI/2 to +z, as World.box ry and the pieces of
+ * a layout turn a model), and one that is no finite number throws. Null for an id that is not in the set.
+ */
+export function cabinBoxOf(id, yaw = 0) {
+  const c = CABIN_BOX[id];
+  if (!c) return null;
+  const q = quarterOf(yaw), mid = (c.x0 + c.x1) / 2, len = c.x1 - c.x0, wid = 2 * c.half, along = q % 2 === 0;
+  const [kx, kz] = NOSE[q];
+  return { sx: along ? len : wid, sz: along ? wid : len, ox: kx * mid + 0, oz: kz * mid + 0, y0: COLLIDER_H, y1: c.top };
+}
+
+/**
  * The threshold of the bloom pass of the renderer (render/pipeline.js _applyGrade), by day and on a night atmosphere:
  * a pixel brighter than it glows. The lamps of the fleet are tuned between the two (world/fleet/surfaces.js LAMPS, their
  * brightness in HDR: above night with a margin, under day), so the renderer and the lamp tests read the pair from here
@@ -207,7 +253,8 @@ export const BLOOM_THRESHOLD = { day: 3.0, night: 1.2 };
  * What the parked vehicles may cost, at most (the numbers of commit 1034fec, before wave 17; tools/fleet-stats.mjs
  * measures them and tests/tools/fleet-budget.test.mjs fails when one is passed).
  *   model[id]   triangles of the whole model (parked: its body and wheels, with the glass when it has any), of the
- *               burnt-out one (burnt), and of its low proxy hull for the shadow maps and the occlusion pass (proxy)
+ *               burnt-out one (burnt), of the wreck that has not burnt (wrecked: a whole car with some panes gone and flat tyres,
+ *               so it may cost what a whole one may), and of its low proxy hull for the shadow maps and the occlusion pass (proxy)
  *   map[id]     triangles of all the vehicles of the map in the main pass (tris), draw calls they cost, one per chunk
  *               of 30 m that has a vehicle in it (calls), and their proxy shapes (proxy)
  *   callsPerCell   the draw calls a chunk with a vehicle may cost more than it did: the transparent glass is a batch of
@@ -219,19 +266,19 @@ export const FLEET_BUDGET = {
   callsPerCell: 1,
   bytesPerVertex: 56,
   model: {
-    semi: { parked: 12824, burnt: 14132, proxy: 328 },
-    roadster08: { parked: 6360, burnt: 7996, proxy: 284 },
-    roadster17: { parked: 6680, burnt: 8524, proxy: 300 },
-    roadster26: { parked: 6864, burnt: 8908, proxy: 300 },
-    model3: { parked: 6444, burnt: 8420, proxy: 316 },
-    modelS: { parked: 6180, burnt: 8096, proxy: 332 },
-    modelX: { parked: 7184, burnt: 9244, proxy: 332 },
-    modelY: { parked: 6556, burnt: 8368, proxy: 316 },
-    badger: { parked: 5688, burnt: 7260, proxy: 316 },
-    cyberbus: { parked: 7416, burnt: 9068, proxy: 524 },
-    cyber3: { parked: 6092, burnt: 7948, proxy: 316 },
-    cyberroadster: { parked: 8076, burnt: 8400, proxy: 316 },
-    cybertruck: { parked: 6180, burnt: 8188, proxy: 348 },
+    semi: { parked: 12824, burnt: 14132, wrecked: 12824, proxy: 328 },
+    roadster08: { parked: 6360, burnt: 7996, wrecked: 6360, proxy: 284 },
+    roadster17: { parked: 6680, burnt: 8524, wrecked: 6680, proxy: 300 },
+    roadster26: { parked: 6864, burnt: 8908, wrecked: 6864, proxy: 300 },
+    model3: { parked: 6444, burnt: 8420, wrecked: 6444, proxy: 316 },
+    modelS: { parked: 6180, burnt: 8096, wrecked: 6180, proxy: 332 },
+    modelX: { parked: 7184, burnt: 9244, wrecked: 7184, proxy: 332 },
+    modelY: { parked: 6556, burnt: 8368, wrecked: 6556, proxy: 316 },
+    badger: { parked: 5688, burnt: 7260, wrecked: 5688, proxy: 316 },
+    cyberbus: { parked: 7416, burnt: 9068, wrecked: 7416, proxy: 524 },
+    cyber3: { parked: 6092, burnt: 7948, wrecked: 6092, proxy: 316 },
+    cyberroadster: { parked: 8076, burnt: 8400, wrecked: 8076, proxy: 316 },
+    cybertruck: { parked: 6180, burnt: 8188, wrecked: 6180, proxy: 348 },
   },
   map: {
     block: { tris: 113148, calls: 7, proxy: 4960 },

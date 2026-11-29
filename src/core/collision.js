@@ -2,6 +2,10 @@
 // capsules approximated by boxes that slide along walls, step over low ledges
 // and land on box tops. Rays hit boxes and report the surface normal.
 // Pure math, no DOM and no three.js, so it runs under node for tests.
+//
+// A box with `bulletOnly: true` is there for bullets and the eye only (the cabin of a parked car, core/fleet cabinBoxOf):
+// bodies, the grid of the bots and the cover points never see it (blocksBody), a ray meets it only when it is a bullet
+// (raycast with opts.bullets, which lineOfSight asks for).
 
 import { clamp } from './math.js';
 export * from './math.js';
@@ -39,6 +43,9 @@ export function boxFromMinMax(x0, y0, z0, x1, y1, z1, props = {}) {
   };
 }
 
+/** Does a box stop a walking body: solid, and not one that is only for bullets. */
+export const blocksBody = (c) => c.solid && !c.bulletOnly;
+
 function bodyOverlaps(b, box) {
   return (
     b.x + b.radius > box.minX + EPS && b.x - b.radius < box.maxX - EPS &&
@@ -51,7 +58,7 @@ function bodyOverlaps(b, box) {
 export function overlapsAny(body, colliders, ignore = null) {
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
-    if (c === ignore || !c.solid) continue;
+    if (c === ignore || !blocksBody(c)) continue;
     if (bodyOverlaps(body, c)) return true;
   }
   return false;
@@ -83,7 +90,7 @@ export function stepBody(body, dt, colliders, opts = {}) {
 
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
-    if (!c.solid) continue;
+    if (!blocksBody(c)) continue;
     if (!bodyOverlaps(body, c)) continue;
     if (body.vy <= 0 && prevY >= c.maxY - 0.06) {
       body.y = c.maxY;
@@ -108,7 +115,7 @@ export function stepBody(body, dt, colliders, opts = {}) {
     let moved = false;
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
-      if (!c.solid || !bodyOverlaps(body, c)) continue;
+      if (!blocksBody(c) || !bodyOverlaps(body, c)) continue;
       const px0 = body.x + body.radius - c.minX, px1 = c.maxX - (body.x - body.radius);
       const pz0 = body.z + body.radius - c.minZ, pz1 = c.maxZ - (body.z - body.radius);
       const py1 = c.maxY - body.y;
@@ -127,7 +134,7 @@ export function stepBody(body, dt, colliders, opts = {}) {
 function resolveHorizontal(body, colliders, axis, vel, stepHeight) {
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
-    if (!c.solid) continue;
+    if (!blocksBody(c)) continue;
     if (!bodyOverlaps(body, c)) continue;
 
     // Can we simply step onto it? The ledge may be a stack of low steps (rubble, pallets) that
@@ -164,7 +171,7 @@ function reachableTop(body, colliders, from, limit) {
   let top = from;
   for (let i = 0; i < colliders.length; i++) {
     const d = colliders[i];
-    if (!d.solid || d.maxY <= top || d.maxY > limit + EPS) continue;
+    if (!blocksBody(d) || d.maxY <= top || d.maxY > limit + EPS) continue;
     if (body.x + body.radius > d.minX + EPS && body.x - body.radius < d.maxX - EPS &&
         body.z + body.radius > d.minZ + EPS && body.z - body.radius < d.maxZ - EPS) top = d.maxY;
   }
@@ -180,7 +187,7 @@ export function standingHeight(x, z, radius, colliders, maxStep = 0.6, ground = 
   let y = ground;
   for (let i = 0; i < colliders.length; i++) {
     const d = colliders[i];
-    if (!d.solid || d.minY > ground + EPS || d.maxY <= y || d.maxY > ground + maxStep) continue;
+    if (!blocksBody(d) || d.minY > ground + EPS || d.maxY <= y || d.maxY > ground + maxStep) continue;
     if (x + radius > d.minX + EPS && x - radius < d.maxX - EPS && z + radius > d.minZ + EPS && z - radius < d.maxZ - EPS) y = d.maxY;
   }
   return y;
@@ -242,7 +249,8 @@ export function rayBox(ox, oy, oz, dx, dy, dz, box, maxT = Infinity) {
 /**
  * Nearest hit of a ray against all solid colliders (and the ground plane).
  * Returns {t, box, nx, ny, nz, x, y, z} or null. dir must be unit length.
- * opts: {skip, bullets (ignore colliders with blocksBullets === false), noGround}
+ * opts: {skip, bullets (ignore colliders with blocksBullets === false, and meet the ones that are bulletOnly), noGround}.
+ * A ray that is not a bullet goes through a bulletOnly box.
  */
 export function raycast(colliders, ox, oy, oz, dx, dy, dz, maxT = 200, opts = {}) {
   let best = null;
@@ -252,7 +260,7 @@ export function raycast(colliders, ox, oy, oz, dx, dy, dz, maxT = 200, opts = {}
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
     if (!c.solid || c === skip) continue;
-    if (needBullets && c.blocksBullets === false) continue;
+    if (needBullets ? c.blocksBullets === false : c.bulletOnly) continue;
     const h = rayBox(ox, oy, oz, dx, dy, dz, c, bestT);
     if (h && h.t < bestT) {
       bestT = h.t;

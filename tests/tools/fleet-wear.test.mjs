@@ -9,7 +9,7 @@ import { FLEET, vehicleOf, BLOOM_THRESHOLD } from '../../src/core/fleet.js';
 import { ATMOSPHERES } from '../../src/core/atmosphere.js';
 import { GameRenderer } from '../../src/render/pipeline.js';
 import { vehicleGeometry, buildVehicle } from '../../src/world/fleet.js';
-import { wearInstance, breakGlass, DENT_MAX } from '../../src/world/fleet/wear.js';
+import { wearInstance, breakGlass, DENT_MAX, DENT_MAX_WRECKED } from '../../src/world/fleet/wear.js';
 import { Car } from '../../src/world/fleet/car.js';
 import { BODIES } from '../../src/world/fleet/bodies/index.js';
 import { LAMPS, lampLuma, C, burnt, bodyPaint } from '../../src/world/fleet/surfaces.js';
@@ -55,7 +55,7 @@ test('wear: the seed of a place decides it: the same seed wears the same, anothe
 
 test('wear: it adds no vertex, leaves the cached model and the wheels as they were, and keeps the vertex format', () => {
   for (const v of FLEET) {
-    for (const state of ['parked', 'burnt']) {
+    for (const state of ['parked', 'burnt', 'wrecked']) {
       const m = modelOf(v.id, state), before = snapshot(m.geometry), count = m.geometry.attributes.position.count;
       const g = m.geometry.clone();
       wearInstance(g, 7.77, { id: v.id, state, paint: paintOf(v.id, state), wheelTris: m.wheelTris, arches: m.arches });
@@ -345,7 +345,7 @@ test('buildVehicle: a vehicle is worn by the seed of its place (o.seed, else x *
 });
 
 test('buildVehicle: the wheels of a placed vehicle are the wheels of the model, the wear does not reach them', () => {
-  for (const state of ['parked', 'burnt']) {
+  for (const state of ['parked', 'burnt', 'wrecked']) {
     const m = modelOf('cybertruck', state), a = placed('cybertruck', { x: 0, z: 0, yaw: 0, state, paint: 'steel' });
     const first = (m.geometry.attributes.position.count - m.wheelTris * 3);
     for (const name of ['color', 'surf']) for (let j = first * 3; j < arr(a, name).length; j++) if (arr(a, name)[j] !== arr(m.geometry, name)[j]) assert.fail(state + ': a wheel vertex was worn');
@@ -393,4 +393,90 @@ test('roof: the glass roof of a wreck is sooty metal, not a hole: a ray from abo
     }
   }
   assert.equal(tried, 60);
+});
+
+// ------------------------------------------------------------------------------------------------ a wreck that has not burnt (wave 18, task 05)
+/** A worn clone of a wreck that has not burnt, with the panes of glass that are left of it in `also`, as set.js buildVehicle puts them. */
+function wornWreck(id, seed) {
+  const paint = paintOf(id, 'wrecked'), m = modelOf(id, 'wrecked', paint), g = m.geometry.clone(), glass = m.glass ? m.glass.clone() : null;
+  wearInstance(g, seed, { id, state: 'wrecked', paint, wheelTris: m.wheelTris, arches: m.arches, also: glass ? [glass] : [] });
+  return { m, g, glass, n: g.attributes.position.count - m.wheelTris * 3 };
+}
+
+test('dents (wrecked): the deepest of a wreck that has not burnt is 4 to 6 cm, on at least 5 % of its body, the wheels stay, the normals stay unit vectors', () => {
+  assert.equal(DENT_MAX, 0.04, 'the burnt shell: 4 cm, as it was');
+  assert.equal(DENT_MAX_WRECKED, 0.06, 'a wreck that was hit: up to 6 cm');
+  for (const v of FLEET) {
+    for (const seed of [17.25, 3.3, 9.9]) {
+      const { m, g, n } = wornWreck(v.id, seed), P0 = arr(m.geometry, 'position'), P = arr(g, 'position'), N = arr(g, 'normal');
+      let moved = 0, most = 0;
+      for (let i = 0; i < n; i++) {
+        const d = Math.hypot(P[i * 3] - P0[i * 3], P[i * 3 + 1] - P0[i * 3 + 1], P[i * 3 + 2] - P0[i * 3 + 2]);
+        if (d > 5e-4) moved++;
+        if (d > most) most = d;
+        const l = Math.hypot(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]);
+        if (!(Math.abs(l - 1) < 1e-4)) assert.fail(`${v.id}: the normal of vertex ${i} has the length ${l}`);
+      }
+      assert.ok(most <= DENT_MAX_WRECKED + 1e-6, `${v.id} at ${seed}: the deepest dent is ${(most * 100).toFixed(2)} cm`);
+      assert.ok(most >= 0.04, `${v.id} at ${seed}: and there is a deep one: ${(most * 100).toFixed(2)} cm`);
+      assert.ok(moved / n >= 0.05, `${v.id} at ${seed}: ${(100 * moved / n).toFixed(1)} % of the body vertices are dented`);
+      for (let i = n * 3; i < P.length; i++) if (P[i] !== P0[i]) assert.fail(v.id + ': a wheel vertex moved');
+    }
+  }
+});
+
+test('dents (wrecked): the panes that are left are pressed in with the frame they stand in: the same hollows, by place, so no pane floats off its frame', () => {
+  for (const id of ['model3', 'modelY', 'cybertruck']) {
+    const { m, g, glass, n } = wornWreck(id, 12.5);
+    const body0 = arr(m.geometry, 'position'), glass0 = arr(m.glass, 'position'), body1 = arr(g, 'position'), glass1 = arr(glass, 'position');
+    const at = new Map();
+    for (let i = 0; i < n; i++) at.set([0, 1, 2].map((k) => body0[i * 3 + k]).join(','), [body1[i * 3], body1[i * 3 + 1], body1[i * 3 + 2]]);
+    let shared = 0, movedGlass = 0, most = 0;
+    for (let i = 0; i < glass0.length / 3; i++) {
+      const moved = Math.hypot(glass1[i * 3] - glass0[i * 3], glass1[i * 3 + 1] - glass0[i * 3 + 1], glass1[i * 3 + 2] - glass0[i * 3 + 2]);
+      if (moved > 5e-4) movedGlass++;
+      most = Math.max(most, moved);
+      const frame = at.get([0, 1, 2].map((k) => glass0[i * 3 + k]).join(','));
+      if (!frame) continue;
+      shared++;
+      for (let k = 0; k < 3; k++) assert.ok(Math.abs(frame[k] - glass1[i * 3 + k]) < 1e-6, `${id}: a pane and its frame at the same place were moved apart`);
+    }
+    assert.ok(shared > 20, `${id}: the panes and the body share places: ${shared}`);
+    assert.ok(movedGlass > 0 && most <= DENT_MAX_WRECKED + 1e-6, `${id}: some panes are dented (${movedGlass} vertices), by 6 cm at the most (${(most * 100).toFixed(2)})`);
+    const l = arr(glass, 'normal');
+    for (let i = 0; i < l.length; i += 3) assert.ok(Math.abs(Math.hypot(l[i], l[i + 1], l[i + 2]) - 1) < 1e-4, id + ': the normals of the panes stay unit vectors');
+  }
+});
+
+test('scuffs (wrecked): a wreck that has not burnt is worn as a whole car is, dirt and scuffs, and not sooty on top, not rusty', () => {
+  for (const id of ['model3', 'modelX', 'badger']) {
+    const paint = paintOf(id, 'wrecked'), a = worn(id, 'wrecked', 21.3, paint), b = worn(id, 'parked', 21.3, paint);
+    const K0 = arr(a.m.geometry, 'color'), Ka = arr(a.g, 'color'), Kb = arr(b.g, 'color');
+    let ca = 0, cb = 0;
+    for (let i = 0; i < a.n; i++) {
+      if (Math.abs(Ka[i * 3] - K0[i * 3]) + Math.abs(Ka[i * 3 + 1] - K0[i * 3 + 1]) + Math.abs(Ka[i * 3 + 2] - K0[i * 3 + 2]) > 0.02) ca++;
+      if (Math.abs(Kb[i * 3] - K0[i * 3]) + Math.abs(Kb[i * 3 + 1] - K0[i * 3 + 1]) + Math.abs(Kb[i * 3 + 2] - K0[i * 3 + 2]) > 0.02) cb++;
+    }
+    assert.ok(ca > cb * 0.75, `${id}: ${ca} vertices of the wreck are worn in colour (dirt and scuffs), ${cb} of the whole car (it sits lower, so its arches and sills are not the same cells)`);
+    assert.ok(ca > 500, id + ': and it is a good many: ' + ca);
+    // the top is not sooty: what faces up is as bright as the paint of the model, as on a whole car
+    const body = bodyVertices(a.m, a.n, paint), N = arr(a.g, 'normal'), P = arr(a.g, 'position');
+    const high = body.filter((i) => N[i * 3 + 1] > 0.8 && P[i * 3 + 1] > 0.85);       // the bonnet and the roof, not the top of a wing over its wheel
+    const luma = (A, i) => lumaOf(A[i * 3], A[i * 3 + 1], A[i * 3 + 2]);
+    assert.ok(high.length > 20, id + ': a bonnet or roof: ' + high.length);
+    assert.ok(high.reduce((s, i) => s + luma(Ka, i) / luma(K0, i), 0) / high.length > 0.97, id + ': the top of the wreck keeps its paint');
+  }
+});
+
+test('buildVehicle: a wreck that has not burnt is worn by the seed of its place like the others: the same seed the same dents, the panes with it, the cache untouched', () => {
+  const o = { paint: 'white', yaw: 0, state: 'wrecked' }, was = snapshot(modelOf('model3', 'wrecked', 'white').geometry), g0 = snapshot(modelOf('model3', 'wrecked', 'white').glass);
+  const w1 = standIn(), w2 = standIn(), w3 = standIn();
+  buildVehicle(w1, 'model3', { ...o, x: 5, z: 7 }); buildVehicle(w2, 'model3', { ...o, x: 5, z: 7 }); buildVehicle(w3, 'model3', { ...o, x: -31, z: 12 });
+  const body = (w) => w.batches.get(w.m.fleetBody)[0], glass = (w) => w.batches.get(w.m.fleetGlass)[0];
+  assert.ok(sameArrays(arr(body(w1), 'position'), arr(body(w2), 'position')), 'a place is dented the same way every time');
+  assert.ok(sameArrays(arr(glass(w1), 'position'), arr(glass(w2), 'position')), 'and so are its panes');
+  assert.ok(!sameArrays(arr(body(w1), 'color'), arr(body(w3), 'color')), 'two places are not');
+  const after = snapshot(modelOf('model3', 'wrecked', 'white').geometry), g1 = snapshot(modelOf('model3', 'wrecked', 'white').glass);
+  was.forEach((x, i) => assert.ok(sameArrays(x, after[i]), 'the cache keeps the wreck as it was (attribute ' + i + ')'));
+  g0.forEach((x, i) => assert.ok(sameArrays(x, g1[i]), 'and its glass (attribute ' + i + ')'));
 });

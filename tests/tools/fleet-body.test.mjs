@@ -4,10 +4,11 @@
 // not from the geometry under test: the base triangle counts are the ones measured before the wave (notes.md section 6).
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, assert } from '../harness.mjs';
+import * as THREE from 'three';
+import { test, assert, near } from '../harness.mjs';
 import { FLEET, CABIN, vehicleOf, footprintOf } from '../../src/core/fleet.js';
 import { vehicleGeometry, buildVehicle, fleetMaterials } from '../../src/world/fleet.js';
-import { C } from '../../src/world/fleet/surfaces.js';
+import { C, CHAR, bodyPaint, unlit, burnt as burntPaint } from '../../src/world/fleet/surfaces.js';
 import { standIn, paintOf, variantOf } from '../../tools/fleet-stats.mjs';
 import { fleetGlass, fleetMaterial } from '../../src/world/fleet/materials.js';
 
@@ -452,12 +453,12 @@ test('silhouettes: the shapes are the ones asked for: a saloon with a boot lid, 
 });
 
 // ------------------------------------------------------------------------------------------------ ground plan
-test('footprint: no model, whole or burnt, stands out of footprintOf by more than a centimetre (mirrors apart)', () => {
+test('footprint: no model, whole, wrecked or burnt, stands out of footprintOf by more than a centimetre (mirrors apart)', () => {
   for (const v of FLEET) {
     const f = footprintOf(v.id);
-    for (const [state, out] of [['parked', whole(v.id)], ['burnt', burnt(v.id)]]) {
-      // a burnt-out tyre bulges 1.8 cm under its rim (the wheels are task 02's): a wreck gets two centimetres, a whole car one
-      const EPS = state === 'burnt' ? 0.02 : 0.01;
+    for (const [state, out] of [['parked', whole(v.id)], ['burnt', burnt(v.id)], ['wrecked', variantOf(v.id, 'wrecked')]]) {
+      // a burnt-out tyre bulges 1.8 cm under its rim (the wheels are task 02's), and a wreck of either kind leans: two centimetres, a whole car one
+      const EPS = state === 'parked' ? 0.01 : 0.02;
       const parts = [...bodyTris(out, false)];
       const n = out.geometry.attributes.position.count;
       parts.push(...trisOf(out.geometry, n - out.wheelTris * 3, n));            // the wheels
@@ -628,4 +629,193 @@ test('cabin: the open cars have seats with seams too (a seam on each), and the t
   assert.ok(floor.length > 6 && seat.length > 6, `the floor and the seats are found: ${floor.length}, ${seat.length}`);
   const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
   assert.ok(mean(seat) > mean(floor) * 1.3, `the seats (${mean(seat).toFixed(3)}) are lighter than the floor (${mean(floor).toFixed(3)})`);
+});
+
+// ------------------------------------------------------------------------------------------------ wave 18, task 05: a wreck that has not burnt ('wrecked')
+// What a wreck of this kind is, from the task: its own paint (not char), a cabin and small parts, a part of its windows knocked out
+// (30 to 70 %), flat tyres without a charred ring, a light lean, no soot, rust or melted lamps, and its lamps out. The dents and
+// scuffs are the place's (wear.js wearInstance, tests/tools/fleet-wear.test.mjs).
+const wrecked = (id) => variantOf(id, 'wrecked');
+const wearsOf = (out, paint, from, to) => {
+  const K = out.geometry.attributes.color.array, S = out.geometry.attributes.surf.array, c = new THREE.Color(paint.color);
+  let n = 0;
+  for (let i = from; i < to; i++) {
+    if (Math.abs(K[i * 3] - c.r) < 1e-5 && Math.abs(K[i * 3 + 1] - c.g) < 1e-5 && Math.abs(K[i * 3 + 2] - c.b) < 1e-5 && Math.abs(S[i * 3] - paint.metal) < 1e-5 && Math.abs(S[i * 3 + 1] - paint.rough) < 1e-5) n++;
+  }
+  return n;
+};
+const bodyVerts = (out) => out.geometry.attributes.position.count - out.wheelTris * 3 - out.mirrorTris * 3;
+
+test('wrecked: it is a variant of its own, cached by id, state, paint and tarpaulin: not the whole car, not the burnt one', () => {
+  const a = wrecked('model3'), b = wrecked('model3');
+  assert.equal(a, b, 'cached');
+  assert.notEqual(a, whole('model3'));
+  assert.notEqual(a, burnt('model3'));
+  const red = vehicleGeometry('model3', { state: 'wrecked', paint: 'red', tarp: 0 }), white = vehicleGeometry('model3', { state: 'wrecked', paint: 'white', tarp: 0 });
+  assert.notEqual(red, white, 'a wreck wears its paint, the key has it');
+  assert.equal(vehicleGeometry('model3', { state: 'burnt', paint: 'red', tarp: 0 }), vehicleGeometry('model3', { state: 'burnt', paint: 'white', tarp: 0 }), 'a burnt one is char whatever paint is named');
+  assert.notEqual(vehicleGeometry('model3', { state: 'wrecked', paint: 'red', tarp: 2 }), red, 'the tarpaulin is in the key');
+  assert.equal(vehicleGeometry('model3', { state: 'nonsense', paint: paintOf('model3'), tarp: 0 }), whole('model3'), 'a state the set does not know is a whole car');
+  assert.ok(a.triangles < whole('model3').triangles, 'and it is another geometry: the panes that are gone are triangles less');
+});
+
+/** The paint most of the body (not its wheels, not its mirrors) wears: {key, n}, by colour and surface of the vertices. */
+function dominantPaint(out) {
+  const K = out.geometry.attributes.color.array, S = out.geometry.attributes.surf.array, seen = new Map();
+  for (let i = 0; i < bodyVerts(out); i++) {
+    if (S[i * 3 + 2] > 0) continue;
+    const key = [K[i * 3], K[i * 3 + 1], K[i * 3 + 2], S[i * 3], S[i * 3 + 1]].map((x) => x.toFixed(4)).join(',');
+    seen.set(key, (seen.get(key) || 0) + 1);
+  }
+  const [key, n] = [...seen].sort((a, b) => b[1] - a[1])[0];
+  return { key, n };
+}
+
+test('wrecked: the paint is the models own, not the soot of the burnt shell, and nothing of it is sooty, rusty or melted', () => {
+  for (const v of FLEET) {
+    const out = wrecked(v.id), k = whole(v.id);
+    const S = out.geometry.attributes.surf.array, K = out.geometry.attributes.color.array;
+    const nb = bodyVerts(out);
+    let char = 0, melted = 0;
+    for (let i = 0; i < nb; i++) {
+      if (Math.abs(S[i * 3] - CHAR.metal) < 1e-5 && Math.abs(S[i * 3 + 1] - CHAR.rough) < 1e-5 && S[i * 3 + 2] === 0) char++;
+      // the lamps of a wreck of fire are black glossy blobs (wear.js meltLamps): metalness 0.12, roughness 0.16 to 0.26, dark
+      if (Math.abs(S[i * 3] - 0.12) < 1e-6 && S[i * 3 + 1] >= 0.16 - 1e-6 && S[i * 3 + 1] <= 0.26 + 1e-6 && K[i * 3] + K[i * 3 + 1] + K[i * 3 + 2] < 0.05) melted++;
+    }
+    assert.equal(char, 0, v.id + ': no vertex of the burnt shell');
+    assert.equal(melted, 0, v.id + ': no melted lamp');
+    // the paint most of it wears is the whole cars, on as many vertices (a window that is gone takes a few cells of the roof of some)
+    const a = dominantPaint(out), b = dominantPaint(k);
+    assert.equal(a.key, b.key, v.id + ': the same paint');
+    assert.ok(a.n >= 100 && a.n >= b.n * 0.8, `${v.id}: the paint of the model is on ${a.n} vertices of the wreck and ${b.n} of the whole car`);
+    // and it is not the paint of the burnt shell
+    assert.notEqual(a.key, dominantPaint(burnt(v.id)).key, v.id + ': the burnt one has another');
+  }
+  // another paint of a model: another colour on the wreck
+  const red = dominantPaint(vehicleGeometry('model3', { state: 'wrecked', paint: 'red', tarp: 0 })), white = dominantPaint(vehicleGeometry('model3', { state: 'wrecked', paint: 'white', tarp: 0 }));
+  assert.notEqual(red.key, white.key);
+});
+
+test('wrecked: the cabin and the small parts of the whole car are there (a burnt one has neither)', () => {
+  for (const v of FLEET) {
+    const out = wrecked(v.id), k = whole(v.id);
+    assert.equal(out.cabinTris, k.cabinTris, v.id + ': the same cabin');
+    assert.deepEqual(out.parts, k.parts, v.id + ': the same parts, the wipers, the gaps, the handles, the mirrors');
+    if (!v.look.open) assert.ok(out.parts.includes('floor') && out.parts.includes('headliner'), v.id + ': a floor and a headliner');
+  }
+});
+
+test('wrecked: a part of the windows is knocked out, from 30 to 70 % of the cells of each model, and the rest of the panes stand', () => {
+  const bad = [];
+  for (const v of FLEET) {
+    const out = wrecked(v.id), k = whole(v.id);
+    assert.ok(out.glassCells >= 4, `${v.id}: the cells of glass of the model: ${out.glassCells}`);
+    assert.equal(k.brokenCells, 0, v.id + ': a whole car has no broken cell');
+    assert.equal(out.glassCells, k.glassCells, v.id + ': the same windows');
+    const share = out.brokenCells / out.glassCells;
+    if (share < 0.3 || share > 0.7) bad.push(`${v.id}: ${out.brokenCells} of ${out.glassCells} cells, ${(share * 100).toFixed(0)} %`);
+    // what stands is glass, in the transparent geometry, and less of it than the whole car has
+    assert.ok(out.glass, v.id + ': some panes stand');
+    assert.ok(out.glass.attributes.position.count < k.glass.attributes.position.count, v.id + ': fewer than the whole car\'s');
+    assert.ok(out.glass.attributes.position.count > 0);
+  }
+  assert.deepEqual(bad, []);
+  const all = FLEET.reduce((s, v) => s + wrecked(v.id).brokenCells, 0) / FLEET.reduce((s, v) => s + wrecked(v.id).glassCells, 0);
+  assert.ok(all > 0.4 && all < 0.6, 'half of them on the average: ' + all.toFixed(2));
+});
+
+test('wrecked: the tyres are flat and there is no charred ring in them: the wheel stands on its sidewall, the body on the wheels', async () => {
+  const { buildWheel } = await import('../../src/world/fleet/wheels.js');
+  const lowest = (m) => { let y = Infinity; for (let i = 1; i < m.pos.length; i += 3) y = Math.min(y, m.pos[i]); return y; };
+  const o = { rimR: 0.229, style: 'aero' }, R = 0.34, W = 0.235;
+  const round = buildWheel(R, W, o, false), flat = buildWheel(R, W, o, false, true), burntWheel = buildWheel(R, W, o, true);
+  near(lowest(round), -R, 1e-6, 'a round tyre reaches down to its radius');
+  near(lowest(flat), -R * 0.8 + 0.012, 1e-9, 'a flat one is pressed up against the ground under it, 20 % of its radius, as a burnt one is');
+  assert.ok(lowest(burntWheel) < lowest(flat) - 0.02, 'a burnt one has its steel ring hanging below that');
+  const has = (m, paint) => { const c = new THREE.Color(paint.color); for (let i = 0; i < m.col.length; i += 3) if (Math.abs(m.col[i] - c.r) < 1e-5 && Math.abs(m.col[i + 1] - c.g) < 1e-5 && Math.abs(m.col[i + 2] - c.b) < 1e-5 && Math.abs(m.surf[i] - paint.metal) < 1e-5) return true; return false; };
+  assert.ok(has(burntWheel, C.wire), 'the burnt wheel has its steel bands, charred');
+  assert.equal(has(flat, C.wire), false, 'a flat one has none');
+  assert.ok(has(flat, C.tyre) && has(flat, C.sidewall), 'its rubber is the rubber of a tyre, not the soot of one');
+  assert.equal(has(flat, burntPaint(C.tyre)), false);
+  // the drag tyres of the cyberroadster keep their blades round, and drop them when they are flat (a burnt one has none)
+  const drag = { rimR: 0.27, style: 'blade', open: true, tread: true };
+  assert.ok(buildWheel(0.385, 0.315, drag, false).triangles > buildWheel(0.385, 0.315, drag, false, true).triangles + 100, 'no blades on a flat tyre');
+  // the models: the wheels of a wreck stand on the ground where the body is sunk, and are no more triangles than a whole car's
+  for (const v of FLEET) {
+    const out = wrecked(v.id), k = whole(v.id), P = out.geometry.attributes.position.array, n = out.geometry.attributes.position.count;
+    let low = Infinity;
+    for (let i = n - out.wheelTris * 3; i < n; i++) low = Math.min(low, P[i * 3 + 1]);
+    assert.ok(low >= -1e-6 && low < 0.03, `${v.id}: the wheels of the wreck stand on the ground: ${low.toFixed(3)}`);
+    assert.ok(out.wheelTris <= k.wheelTris, `${v.id}: ${out.wheelTris} triangles of wheel, ${k.wheelTris} of the whole car`);
+    assert.equal(wearsOf(out, C.wire, n - out.wheelTris * 3, n), 0, v.id + ': no charred steel in its wheels');
+  }
+});
+
+test('wrecked: it sits lower on its tyres and a little to one side: a light lean of one to six centimetres across the sills, none on a whole car', () => {
+  for (const id of ['model3', 'modelX', 'cybertruck', 'roadster17', 'badger']) {
+    const v = vehicleOf(id), out = wrecked(id), k = whole(id);
+    const P = out.geometry.attributes.position.array, Q = k.geometry.attributes.position.array, nb = bodyVerts(out), nq = bodyVerts(k);
+    const top = (A, n, side) => { let y = -Infinity; for (let i = 0; i < n; i++) if (side * A[i * 3 + 2] > 0.2) y = Math.max(y, A[i * 3 + 1]); return y; };
+    const low = (A, n, side) => { let y = Infinity; for (let i = 0; i < n; i++) if (side * A[i * 3 + 2] > 0.6 * v.width / 2) y = Math.min(y, A[i * 3 + 1]); return y; };
+    const drop = Math.max(top(Q, nq, 1), top(Q, nq, -1)) - Math.max(top(P, nb, 1), top(P, nb, -1));
+    assert.ok(drop > 0.02 && drop < 0.15, `${id}: the roof is ${(drop * 100).toFixed(1)} cm lower than the whole car's`);
+    const list = Math.abs(low(P, nb, 1) - low(P, nb, -1)), flatCar = Math.abs(low(Q, nq, 1) - low(Q, nq, -1));
+    assert.ok(flatCar < 0.002, `${id}: a whole car stands level: ${(flatCar * 100).toFixed(2)} cm`);
+    assert.ok(list > 0.01 && list < 0.06, `${id}: the sills are ${(list * 100).toFixed(1)} cm higher on one side than on the other`);
+  }
+});
+
+test('wrecked: the lamps are out: not one vertex glows, and the lamps are there, dark, not melted', () => {
+  const lensOf = (out, paint) => wearsOf(out, paint, 0, bodyVerts(out));
+  for (const v of FLEET) {
+    const out = wrecked(v.id), k = whole(v.id), S = out.geometry.attributes.surf.array, S0 = k.geometry.attributes.surf.array;
+    let glow = 0, glow0 = 0;
+    for (let i = 0; i < S.length / 3; i++) if (S[i * 3 + 2] > 0) glow++;
+    for (let i = 0; i < S0.length / 3; i++) if (S0[i * 3 + 2] > 0) glow0++;
+    assert.ok(glow0 > 20, v.id + ': the whole car has lamps that glow: ' + glow0);
+    assert.equal(glow, 0, v.id + ': the wreck has none');
+    // the lenses are on it still, in the same places: as many vertices wear the unlit paint of a lamp as the whole car's lamps have
+    const lit = lensOf(k, C.head) + lensOf(k, C.tail) + lensOf(k, C.amber), dark = lensOf(out, unlit(C.head)) + lensOf(out, unlit(C.tail)) + lensOf(out, unlit(C.amber));
+    assert.ok(lit > 20 && dark === lit, `${v.id}: ${lit} vertices of lamp on the whole car, ${dark} on the wreck`);
+  }
+  // the unlit paint of a lamp: dark, no glow, and darker than the lens it was
+  for (const p of [C.head, C.tail, C.amber]) {
+    const u = unlit(p), a = new THREE.Color(p.color), b = new THREE.Color(u.color);
+    assert.equal(u.glow, 0);
+    assert.ok(b.r + b.g + b.b < a.r + a.g + a.b, 'darker than the lens that glows');
+    assert.equal(unlit(u), u, 'a lamp that is out is out');
+  }
+});
+
+test('wrecked: the body stays inside its ground plan, two centimetres at the most (the lean), and the builders laid it there themselves', () => {
+  for (const v of FLEET) {
+    const f = footprintOf(v.id), out = wrecked(v.id), n = out.geometry.attributes.position.count;
+    const parts = [...bodyTris(out, false), ...trisOf(out.geometry, n - out.wheelTris * 3, n), ...(out.glass ? trisOf(out.glass) : [])];
+    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (const t of parts) for (let k = 0; k < 9; k += 3) for (let a = 0; a < 3; a++) { b[a] = Math.min(b[a], t[k + a]); b[a + 3] = Math.max(b[a + 3], t[k + a]); }
+    assert.ok(b[0] >= -f.length / 2 - 0.02 && b[3] <= f.length / 2 + 0.02 && b[2] >= -f.width / 2 - 0.02 && b[5] <= f.width / 2 + 0.02, `${v.id}: x [${b[0].toFixed(3)}, ${b[3].toFixed(3)}] z [${b[2].toFixed(3)}, ${b[5].toFixed(3)}] against ${f.length} x ${f.width}`);
+    assert.ok(out.fit <= 0.02 + 1e-9, `${v.id}: the fit pressed a vertex back ${(out.fit * 100).toFixed(1)} cm`);
+  }
+});
+
+test('wrecked: a ray from above falls to the ground through few cells of its plan: of the 704, at most 24 (a burnt one 10): the cabin has a floor behind the windows that are gone', () => {
+  const bad = [];
+  for (const v of FLEET) {
+    const covered = everything(whole(v.id)), wreck = everything(wrecked(v.id)), cells = gridOf(v);
+    let open = 0;
+    for (const [x, z] of cells) if (!fallsThrough(covered, x, z) && fallsThrough(wreck, x, z)) open++;
+    if (open > 24) bad.push(`${v.id}: ${open} of 704 cells fall to the ground`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('wrecked: the wreck, put into a world, gives a body and the panes that are left, one proxy for the shadows, and its lamps do not glow', () => {
+  const w = standIn();
+  buildVehicle(w, 'model3', { x: 3, z: 4, yaw: Math.PI / 2, paint: 'red', state: 'wrecked', seed: 5 });
+  const mats = fleetMaterials(w);
+  assert.equal(w.batches.get(mats.body).length, 1);
+  assert.ok(w.batches.has(mats.glass), 'some panes stand, so there is a glass batch');
+  assert.equal(w.casterProxies.length, 1);
+  const S = w.batches.get(mats.body)[0].attributes.surf.array;
+  for (let i = 2; i < S.length; i += 3) assert.equal(S[i], 0, 'no vertex glows');
 });

@@ -2,11 +2,12 @@
 // free, bots appear far enough and can walk to him, riders have loops with room, buildings have doors,
 // there is a height to climb on foot, and the supplies stand neither in walls nor on the loops.
 import { test, assert, near } from '../harness.mjs';
-import { generateLayout, layoutColliders, PIECE_TYPES, PIECE_SHAPES, mapSchema, pieceSeed } from '../../src/core/mapgen.js';
+import { generateLayout, layoutColliders, PIECE_TYPES, PIECE_SHAPES, mapSchema, pieceSeed, noseYawOf, vehicleLook } from '../../src/core/mapgen.js';
 import { MAP_IDS } from '../../src/core/maps.js';
 import { NavGrid } from '../../src/core/nav.js';
 import { buildRoute, routeClearance, onRoute, ROUTE_KEEP_CLEAR, ROUTES } from '../../src/core/routes.js';
 import { stepBody, overlapsAny } from '../../src/core/collision.js';
+import { generateCoverPoints } from '../../src/core/cover.js';
 import { PLAYER } from '../../src/core/rules.js';
 
 const NEW = MAP_IDS.filter((id) => id !== 'block');
@@ -359,7 +360,7 @@ test('mapgen: a schema for the shop card of every map, the block from its hand-b
 });
 
 // ---- wave 17 (G02): the box of a car or bus piece is the box of the model that stands on it
-import { colliderOf, footprintOf, vehicleOf, pickVehicle, placeOf } from '../../src/core/fleet.js';
+import { colliderOf, cabinBoxOf, footprintOf, vehicleOf, pickVehicle, placeOf } from '../../src/core/fleet.js';
 
 const QUARTER = Math.PI / 2;
 const VEHICLES = (L) => L.pieces.map((p, i) => ({ p, i })).filter(({ p }) => p.type === 'car' || p.type === 'bus');
@@ -398,8 +399,10 @@ test('mapgen: every car and bus of the nine maps names its model, and the collid
     const { L, cols } = world(id);
     for (const { p, i } of VEHICLES(L)) {
       assert.ok(vehicleOf(p.model), `${id}: the ${p.type} at ${p.x}, ${p.z} has no model (${p.model})`);
-      const boxes = cols.filter((c) => c.part === 'piece' && c.ref === i);
+      const boxes = cols.filter((c) => c.part === 'piece' && c.ref === i && !c.bulletOnly);
       assert.equal(boxes.length, 1, id + ' boxes of ' + p.type);
+      // wave 18: a car has its cabin above that box (a box only for bullets), a bus is boxed to its roof already
+      assert.equal(cols.filter((c) => c.part === 'piece' && c.ref === i && c.bulletOnly).length, p.type === 'car' ? 1 : 0, id + ' cabin boxes of ' + p.type);
       const c = colliderOf(p.model, p.yaw), b = boxes[0];
       near(b.maxX - b.minX, c.sx, 1e-6, `${id} ${p.model} sx`); near(b.maxZ - b.minZ, c.sz, 1e-6, `${id} ${p.model} sz`);
       const f = footprintOf(p.model);
@@ -512,4 +515,130 @@ test('mapgen: the vehicles\' models move nothing the plan laid and spend none of
     };
     assert.deepEqual(got, golden[id], id);
   }
+});
+
+// ---- wave 18: the cabin box of a car piece (core/fleet cabinBoxOf), standing where the world layer draws the cabin
+
+test('mapgen: noseYawOf is the nearest quarter of the yaw, and half a turn more for the odd seeds: the way the world layer turns a vehicle', () => {
+  // 3, -2: the seed of piece number i is 30 * 31 - 20 * 17 + i = 590 + i, an even number for an even i
+  const p = { x: 3, z: -2, yaw: QUARTER };
+  assert.equal(pieceSeed(p, 0), 590);
+  assert.equal(noseYawOf(p, 0), QUARTER, 'an even seed keeps the nose where the piece says');
+  assert.equal(noseYawOf(p, 1), QUARTER + Math.PI, 'an odd one turns it the other way');
+  assert.equal(noseYawOf({ x: 3, z: -2, yaw: 0.6 }, 2), 0, '34 degrees is the quarter 0');
+  assert.equal(noseYawOf({ x: 3, z: -2 }, 0), 0, 'a piece without a yaw stands as yaw 0');
+  // a negative seed that is odd turns the nose as well (the layers took `seed % 2` as a truth, -1 is one)
+  assert.equal(pieceSeed({ x: -3, z: 2 }, 1), -589);
+  assert.equal(noseYawOf({ x: -3, z: 2, yaw: 0 }, 1), Math.PI);
+  assert.throws(() => noseYawOf({ x: 0, z: 0, yaw: NaN }, 0), /yaw/);
+});
+
+test('mapgen: a car piece with a model is boxed twice, the lower box and above it its cabin; a car without a model, a call without a number, a bus: once', () => {
+  for (const id of ['model3', 'semi', 'cyberroadster', 'roadster08', 'cybertruck']) {
+    for (let q = 0; q < 4; q++) {
+      for (const i of [0, 1]) {
+        const p = { type: 'car', x: 3, z: -2, y: 0, yaw: q * QUARTER, w: 4.3, h: 1.45, d: 1.8, model: id };
+        const [low, top, ...more] = PIECE_SHAPES.car(p, i);
+        assert.equal(more.length, 0);
+        assert.ok(!low.bulletOnly, 'the first is the box of the model, as it was');
+        assert.equal(top.bulletOnly, true, 'the second is only for bullets and the eye');
+        assert.equal(top.kind, 'metal');
+        const k = cabinBoxOf(id, noseYawOf(p, i));
+        near(top.maxX - top.minX, k.sx, 1e-9, id + ' sx'); near(top.maxZ - top.minZ, k.sz, 1e-9, id + ' sz');
+        near((top.minX + top.maxX) / 2, 3 + k.ox, 1e-9, `${id} q${q} i${i}: the middle of the cabin along x`);
+        near((top.minZ + top.maxZ) / 2, -2 + k.oz, 1e-9, `${id} q${q} i${i}: and along z`);
+        near(top.minY, low.maxY, 1e-9, 'it stands on the lower box'); near(top.maxY, k.y1, 1e-9, 'up to the roof');
+        assert.ok(top.minX >= low.minX - 1e-9 && top.maxX <= low.maxX + 1e-9 && top.minZ >= low.minZ - 1e-9 && top.maxZ <= low.maxZ + 1e-9, 'inside the lower box along the ground');
+      }
+    }
+  }
+  const car = { type: 'car', x: 3, z: -2, y: 0, yaw: 0, w: 4.3, h: 1.45, d: 1.8 };
+  assert.equal(PIECE_SHAPES.car({ ...car, model: 'model3' }).length, 1, 'called without the number of the piece: the lower box');
+  assert.equal(PIECE_SHAPES.car(car, 3).length, 1, 'a car without a model');
+  assert.equal(PIECE_SHAPES.bus({ type: 'bus', x: 0, z: 0, y: 0, yaw: 0, w: 11, h: 3, d: 2.5, model: 'cyberbus' }, 3).length, 1, 'a bus is a box to its roof');
+  assert.throws(() => PIECE_SHAPES.car({ ...car, yaw: NaN, model: 'model3' }, 0), /yaw/);
+});
+
+test('mapgen: the layouts carry the cabin of every car, and the grid of the bots and the cover points are those without it', () => {
+  let cabins = 0;
+  for (const id of NEW) {
+    const { L, cols } = world(id), lower = cols.filter((c) => !c.bulletOnly);
+    const top = cols.filter((c) => c.bulletOnly);
+    assert.equal(top.length, L.pieces.filter((p) => p.type === 'car').length, id + ': a cabin for each car');
+    for (const t of top) { assert.equal(t.part, 'piece'); assert.equal(L.pieces[t.ref].type, 'car'); }
+    cabins += top.length;
+    for (const [cell, margin] of [[0.5, 0.4], [1, 0.45]]) {
+      const a = new NavGrid(HALF, cell, margin), b = new NavGrid(HALF, cell, margin);
+      for (const c of cols) a.addBox(c);
+      for (const c of lower) b.addBox(c);
+      assert.deepEqual(Array.from(a.count), Array.from(b.count), `${id}: the grid of ${cell} m cells is the grid without the cabins, cell for cell`);
+      if (cell === 1) assert.deepEqual(generateCoverPoints(cols, a), generateCoverPoints(lower, b), id + ': the cover points are the same');
+    }
+  }
+  assert.ok(cabins >= 20, 'cars on the nine maps carry cabins: ' + cabins);
+});
+
+// the state of a vehicle piece, by where it stands, its look and what burns near it (core/mapgen vehicleLook, which the world layer and tools/fleet-stats.mjs both ask)
+test('mapgen: vehicleLook says burnt for a fire, wrecked for scorched metal and for a fourth of the others by their seed, parked for the rest, a tarpaulin on every third of those', () => {
+  const at = (x, z, kind, type = 'car') => ({ type, x, z, y: 0, yaw: 0, w: 4.7, h: 1.45, d: 1.9, kind, model: type === 'bus' ? 'cyberbus' : 'model3' });
+  // the seed of (10, 10) number i is 31 * 100 + 17 * 100 + i = 4800 + i: its size is 0, 1, 2, 3 of 4 for i = 0, 1, 2, 3 and again
+  const whole = (i, kind = 'metalGray', type = 'car', fires = []) => vehicleLook(at(10, 10, kind, type), i, fires);
+  assert.equal(pieceSeed(at(10, 10), 1), 4801);
+  // fire first: burnt, charred paint (none named), no tarpaulin, even where the metal is scorched too
+  const fire = vehicleLook(at(10, 10, 'metalChar'), 3, [{ x: 10.1, z: 9.9 }]);
+  assert.deepEqual([fire.state, fire.paint, fire.tarp], ['burnt', undefined, 0]);
+  assert.equal(vehicleLook(at(10, 10, 'metalGray'), 7, [{ x: 10.5, z: 10 }]).state, 'wrecked', 'a fire half a metre off is not on it: the piece is judged by its seed (4807)');
+  assert.equal(vehicleLook(at(10, 10, 'metalGray'), 7, [{ x: 10.1, z: 10 }]).state, 'burnt');
+  // scorched metal without a fire: wrecked, with a paint of its own and no tarpaulin, whatever its number and seed
+  for (const i of [1, 2, 3, 6]) {
+    const char = whole(i, 'metalChar');
+    assert.equal(char.state, 'wrecked', 'i = ' + i);
+    assert.equal(char.tarp, 0);
+    assert.ok(vehicleOf('model3').look.paints.includes(char.paint), 'a paint the model comes in: ' + char.paint);
+  }
+  // a whole one: a fourth of them, those of 3 in 4 by the size of the seed, is wrecked, and then it is no whole car to have a tarpaulin
+  const states = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => [i, pieceSeed(at(10, 10), i) % 4, whole(i).state, whole(i).tarp > 0]);
+  assert.deepEqual(states, [
+    [1, 1, 'parked', false], [2, 2, 'parked', false], [3, 3, 'wrecked', false], [4, 0, 'parked', false],
+    [5, 1, 'parked', false], [6, 2, 'parked', true], [7, 3, 'wrecked', false], [8, 0, 'parked', false],
+  ]);
+  const tarped = whole(6);
+  assert.ok(tarped.tarp >= 1 && tarped.tarp <= 4, 'i = 6: a fabric of the four');
+  assert.equal(tarped.tarp, 1 + Math.abs(pieceSeed(at(10, 10), 6)) % 4, 'the fabric of a tarpaulin is what it was: by the size of the seed');
+  // a negative seed is counted by its size, as the tarpaulin's fabric is: -4799 is 3 of 4 (JavaScript says -3 for -4799 % 4)
+  assert.equal(pieceSeed(at(-10, -10), 1), -4799);
+  assert.equal(vehicleLook(at(-10, -10, 'metalGray'), 1, []).state, 'wrecked', '-4799: size 4799, 3 of 4');
+  assert.equal(pieceSeed(at(-10, -10), 3), -4797);
+  assert.deepEqual([vehicleLook(at(-10, -10, 'metalGray'), 3, []).state, vehicleLook(at(-10, -10, 'metalGray'), 3, []).tarp > 0], ['parked', true], '-4797: size 4797, 1 of 4, i = 3 under a tarpaulin');
+  assert.equal(vehicleLook(at(-10, -10, 'metalGray'), 4, []).state, 'parked', '-4796: size 4796, 0 of 4');
+  // the bus has no tarpaulin, the others the same rule; a paint the piece names when the model comes in it, else the seed's
+  const bus = whole(6, 'metalGray', 'bus');
+  assert.deepEqual([bus.state, bus.tarp], ['parked', 0]);
+  assert.equal(whole(3, 'metalGray', 'bus').state, 'wrecked', 'a bus too: 4803 is 3 of 4');
+  const red = vehicleLook({ ...at(10, 10, 'metalRed'), model: 'model3' }, 2, []);
+  assert.equal(red.paint, 'red');
+  const yellowSport = vehicleLook({ ...at(10, 10, 'metalYellow'), model: 'roadster08' }, 2, []);
+  assert.equal(yellowSport.paint, 'white', 'metalYellow is white');
+  assert.equal(vehicleLook({ ...at(10, 10, 'metalRed'), model: 'cyberroadster' }, 2, []).paint, 'teal', 'a model that does not come in red: its own');
+  // the placement: where it stands, the nose of noseYawOf, the seed of the piece
+  const look = vehicleLook({ ...at(10, 10, 'metalGray'), yaw: QUARTER, y: 0.5 }, 1, []);
+  assert.deepEqual([look.id, look.x, look.y, look.z, look.seed, look.yaw], ['model3', 10, 0.5, 10, 4801, QUARTER + Math.PI]);
+  assert.equal(vehicleLook({ ...at(10, 10, 'metalGray'), model: undefined }, 1, []), null, 'no model: the world layer draws the box');
+});
+
+test('mapgen: on the nine maps every fire is a burnt car, scorched metal is wrecked, and a wreck stands on five of the maps', () => {
+  // recorded by laying the nine maps: 33 vehicles, 12 of them on fire (the same twelve that burnt out before), 11 wrecked (5 of scorched
+  // metal with no fire, 6 whole ones by their seed), 10 whole, 4 of those under a tarpaulin (it was 7: three of the covered ones are wrecks now)
+  let burnt = 0, wrecked = 0, parked = 0, tarp = 0;
+  const maps = [];
+  for (const id of NEW) {
+    const { L } = world(id);
+    const looks = VEHICLES(L).map(({ p, i }) => vehicleLook(p, i, L.fires));
+    burnt += looks.filter((l) => l.state === 'burnt').length; wrecked += looks.filter((l) => l.state === 'wrecked').length;
+    parked += looks.filter((l) => l.state === 'parked').length; tarp += looks.filter((l) => l.tarp).length;
+    if (looks.some((l) => l.state === 'wrecked')) maps.push(id);
+    for (const { p, i } of VEHICLES(L)) if (L.fires.some((f) => Math.abs(f.x - p.x) < 0.3 && Math.abs(f.z - p.z) < 0.3)) assert.equal(vehicleLook(p, i, L.fires).state, 'burnt', `${id} ${i}: on fire`);
+  }
+  assert.deepEqual([burnt, wrecked, parked, tarp], [12, 11, 10, 4]);
+  assert.deepEqual(maps, ['port', 'factory', 'airfield', 'night', 'construction'], 'a wreck on five of the nine maps or more');
 });

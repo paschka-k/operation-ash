@@ -10,11 +10,15 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { test, assert } from '../harness.mjs';
-import { footprintOf } from '../../src/core/fleet.js';
+import { test, assert, near } from '../harness.mjs';
+import { FLEET, CABIN_BOX, COLLIDER_H, cabinBoxOf, footprintOf } from '../../src/core/fleet.js';
 import { MAP_IDS } from '../../src/core/maps.js';
-import { generateLayout, layoutColliders } from '../../src/core/mapgen.js';
-import { makeBox, raycast, stepBody, overlapsAny } from '../../src/core/collision.js';
+import { generateLayout, layoutColliders, noseYawOf } from '../../src/core/mapgen.js';
+import { makeBox, raycast, lineOfSight, stepBody, overlapsAny } from '../../src/core/collision.js';
+import { NavGrid } from '../../src/core/nav.js';
+import { generateCoverPoints } from '../../src/core/cover.js';
+import { levelRoutes, routeClearance } from '../../src/core/routes.js';
+import { variantOf, BLOCK } from '../../tools/fleet-stats.mjs';
 import { PLAYER } from '../../src/core/rules.js';
 import { World, PARKING } from '../../src/world/level.js';
 import { Props } from '../../src/world/props.js';
@@ -85,7 +89,7 @@ function bumpInto(what, cols, own, body) {
     const s = approach(body, axis, sign, r + runUp);
     const lo = Math.min(along(axis, s) - r, end), hi = Math.max(along(axis, s) + r, end);
     const lane = axis === 'x' ? { x0: lo, x1: hi, z0: s.z - r, z1: s.z + r } : { x0: s.x - r, x1: s.x + r, z0: lo, z1: hi };
-    const blocked = cols.some((c) => c.solid && !own.includes(c) && c.maxY > 0.46 && c.minY < PLAYER.height
+    const blocked = cols.some((c) => c.solid && !c.bulletOnly && !own.includes(c) && c.maxY > 0.46 && c.minY < PLAYER.height
       && c.maxX > lane.x0 && c.minX < lane.x1 && c.maxZ > lane.z0 && c.minZ < lane.z1);
     if (blocked) continue;
     const p = { x: s.x, y: 0, z: s.z, vx: 0, vy: 0, vz: 0, radius: r, height: PLAYER.height, onGround: true };
@@ -111,7 +115,7 @@ test('fit: every car and bus piece of the nine maps has a collider as big as its
     L.pieces.forEach((p, i) => {
       if (p.type !== 'car' && p.type !== 'bus') return;
       assert.ok(p.model, `${id}: ${p.type} ${i} has no model`);
-      const mine = cols.filter((c) => c.part === 'piece' && c.ref === i);
+      const mine = cols.filter((c) => c.part === 'piece' && c.ref === i && !c.bulletOnly);
       assert.equal(mine.length, 1, `${id}: ${p.type} ${i} is one box`);
       assertFits(`${id} ${p.type} ${i} (${p.model})`, bodyAt(p.model, p.x, p.z, p.yaw), planOf(mine));
       n++;
@@ -160,7 +164,10 @@ function buildBlock() {
   for (const name of ['car', 'coveredCar']) {
     World.prototype[name] = function (cx, cz, yaw, mat, look) {
       const n = this.colliders.length, c = keep[name].call(this, cx, cz, yaw, mat, look);
-      spots.push({ id: look.id, x: cx, z: cz, yaw, boxes: this.colliders.slice(n) });
+      spots.push({
+        id: look.id, x: cx, z: cz, yaw, flip: !!look.flip, boxes: this.colliders.slice(n), covered: name === 'coveredCar',
+        state: look.state || (name === 'coveredCar' ? 'parked' : mat === this.m.metalChar ? 'burnt' : 'parked'), paint: look.paint,
+      });
       return c;
     };
   }
@@ -194,7 +201,7 @@ test('fit: the eight street cars of the block have the collider of their model, 
   const { spots } = block();
   assert.equal(spots.length, 8);
   for (const s of spots) {
-    assert.equal(s.boxes.length, 1, `${s.id} at ${s.x}, ${s.z}`);
+    assert.equal(s.boxes.length, 2, `${s.id} at ${s.x}, ${s.z}: the lower box and the cabin above it (wave 18)`);
     assertFits(`${s.id} at ${s.x}, ${s.z}`, bodyAt(s.id, s.x, s.z, s.yaw), planOf(s.boxes));
     assert.equal(s.boxes[0].minY, 0);
     assert.equal(s.boxes[0].maxY, 0.9, 'a car is still 0.9 m high');
@@ -211,7 +218,7 @@ test('fit: the block\'s bus has the collider of the long van it is drawn as, 0.4
 test('fit: the six parking places of the block have the collider of their model', () => {
   const { parkingBoxes } = block();
   assert.equal(PARKING.length, 6);
-  assert.equal(parkingBoxes.length, 9, 'all six places stand (the tractor, the badger and the pickup have two boxes)');
+  assert.equal(parkingBoxes.length, 15, 'all six places stand (the tractor, the badger and the pickup have two boxes, and every one has its cabin above)');
   for (const p of PARKING) {
     const body = bodyAt(p.id, p.x, p.z, p.yaw);
     const mine = parkingBoxes.filter((c) => c.minX >= body.x0 - 0.5 && c.maxX <= body.x1 + 0.5 && c.minZ >= body.z0 - 0.5 && c.maxZ <= body.z1 + 0.5);
@@ -264,7 +271,7 @@ test('fit: World.car and coveredCar at a yaw between two quarters draw the model
   // The cars of the block stand at quarters only, but the layouts' pieces are turned to the nearest quarter and colliderOf
   // is too: one rule for the box and the drawn model (|sin yaw| < 0.5 used to draw model3 across at 0.6 rad, 34 degrees)
   const { world } = block();
-  const fires = world.fireSpots.length, items = world.items && world.items.length, added = [];
+  const fires = world.fireSpots.length, items = world.items && world.items.length, added = [], had = world.colliders.length;
   const addGeo = world._addGeo;
   try {
     for (const [yaw, along] of [[0.6, true], [-0.6, true], [Math.PI - 0.6, true], [0.9, false], [-0.9, false]]) {
@@ -282,8 +289,170 @@ test('fit: World.car and coveredCar at a yaw between two quarters draw the model
     }
   } finally {
     delete world._addGeo;
-    for (const box of added) world.removeCollider(box);
+    for (const box of world.colliders.slice(had)) world.removeCollider(box);     // the lower boxes and their cabins
     world.fireSpots.length = fires; if (world.items) world.items.length = items;
   }
   assert.throws(() => world.car(60, 60, NaN, world.m.metalGray, { id: 'model3' }), /yaw/);
+});
+
+// ---- wave 18: the cabin of a car, a box only for bullets and the eye (core/fleet cabinBoxOf)
+
+/** Every vertex of a geometry's position array from `from` to `to` that stands at 0.9 m or higher, as [x, y, z]. */
+function aboveBox(pos, from, to) {
+  const out = [];
+  for (let i = from; i < to; i++) if (pos[i * 3 + 1] >= COLLIDER_H - 1e-6) out.push([pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]);
+  return out;
+}
+const TOL_CABIN = 0.012;
+
+test('cabin: CABIN_BOX is read off the built models: every pane above 0.9 m and everything the body has up there within its length is inside it, and it reaches the glass, the roof and the sides to a centimetre', () => {
+  const OPEN = ['roadster08', 'cyberroadster'];
+  for (const v of FLEET) {
+    const c = CABIN_BOX[v.id], out = variantOf(v.id), what = v.id;
+    const P = out.geometry.attributes.position.array, nBody = out.geometry.attributes.position.count - out.wheelTris * 3 - out.mirrorTris * 3;
+    const body = aboveBox(P, 0, nBody), glass = out.glass ? aboveBox(out.glass.attributes.position.array, 0, out.glass.attributes.position.count) : [];
+    const inside = ([x, y, z]) => x >= c.x0 - TOL_CABIN && x <= c.x1 + TOL_CABIN && Math.abs(z) <= c.half + TOL_CABIN && y <= c.top + TOL_CABIN;
+    // the glass, all of it above 0.9 m, is in the cabin
+    for (const p of glass) assert.ok(inside(p), `${what}: a pane at ${p.map((n) => n.toFixed(3))} is out of the cabin ${JSON.stringify(c)}`);
+    // the body above 0.9 m within the length of the cabin is, whatever its width and height there
+    const within = body.filter((p) => p[0] >= c.x0 - 1e-6 && p[0] <= c.x1 + 1e-6);
+    for (const p of within) assert.ok(inside(p), `${what}: the body at ${p.map((n) => n.toFixed(3))} is out of the cabin ${JSON.stringify(c)}`);
+    // and the box is no bigger than that: its roof and its sides are the geometry's
+    const top = Math.max(...within.map((p) => p[1]), ...glass.map((p) => p[1])), half = Math.max(...within.map((p) => Math.abs(p[2])), ...glass.map((p) => Math.abs(p[2])));
+    assert.ok(Math.abs(top - c.top) <= 0.02, `${what}: the roof of the model is ${top.toFixed(3)}, the cabin says ${c.top}`);
+    assert.ok(half - c.half <= TOL_CABIN && c.half - half <= 0.045, `${what}: the sides of the model are ${half.toFixed(3)}, the cabin says ${c.half}`);
+    // the length: the glass is the cabin of a closed car; an open car has no more than a windscreen, so its cabin is all there is above 0.9 m; the
+    // tractor's is its cab, which stands forward of the fifth wheel
+    const xs = (list) => [Math.min(...list.map((p) => p[0])), Math.max(...list.map((p) => p[0]))];
+    const [bx0, bx1] = xs(body);
+    assert.ok(c.x0 >= bx0 - TOL_CABIN && c.x1 <= bx1 + TOL_CABIN, `${what}: the cabin ${c.x0}..${c.x1} is not longer than the body above 0.9 m, ${bx0.toFixed(3)}..${bx1.toFixed(3)}`);
+    if (OPEN.includes(v.id)) {
+      assert.ok(Math.abs(c.x0 - bx0) <= 0.02 && Math.abs(c.x1 - bx1) <= 0.02, `${what}: an open car: its cockpit is all of its body above 0.9 m, ${bx0.toFixed(3)}..${bx1.toFixed(3)}`);
+    } else if (v.id === 'semi') {
+      const [cx0] = xs(body.filter((p) => p[1] >= 2.0));
+      assert.ok(Math.abs(c.x0 - cx0) <= 0.1, `${what}: the cab above 2 m begins at ${cx0.toFixed(3)}`);
+      assert.ok(Math.abs(c.x1 - bx1) <= 0.02, `${what}: and its nose ends at ${bx1.toFixed(3)}`);
+    } else {
+      const [gx0, gx1] = xs(glass);
+      assert.ok(Math.abs(c.x0 - gx0) <= 0.02 && Math.abs(c.x1 - gx1) <= 0.02, `${what}: the windows are ${gx0.toFixed(3)}..${gx1.toFixed(3)}, the cabin ${c.x0}..${c.x1}`);
+    }
+  }
+});
+
+/** The height a shot at the middle of a cabin is aimed at: 1.2 m, or the middle of the cabin when it is lower than that (the roadsters). */
+const aimOf = (k) => Math.min(1.2, (k.y0 + k.y1) / 2);
+
+/**
+ * Shoots at the middle of a cabin from 3 m off each of its four sides, at the height aimOf says, as a bullet and as a look: every shot that
+ * nothing else stands in front of must meet the cabin box, 3 m on, and the look must be stopped; the same shot at the colliders without any
+ * cabin goes through the car (what it did before). Returns how many of the four shots were tried.
+ */
+function shootCabin(what, cols, cabin) {
+  const lower = cols.filter((c) => !c.bulletOnly);
+  const cx = (cabin.minX + cabin.maxX) / 2, cz = (cabin.minZ + cabin.maxZ) / 2, y = aimOf({ y0: cabin.minY, y1: cabin.maxY });
+  let tried = 0;
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const ox = (dx ? (dx > 0 ? cabin.minX : cabin.maxX) : cx) - dx * 3, oz = (dz ? (dz > 0 ? cabin.minZ : cabin.maxZ) : cz) - dz * 3;
+    const first = raycast(cols, ox, y, oz, dx, 0, dz, 3.5, { noGround: true, bullets: true });
+    if (first && first.box !== cabin) continue;       // another car, a wall: not this car's to answer for
+    assert.ok(first, `${what}: a shot at ${y.toFixed(2)} m into the middle of the cabin from ${dx ? 'x' : 'z'}${dx + dz > 0 ? '-' : '+'} misses it`);
+    near(first.t, 3, 1e-6, what + ': the face of the cabin is 3 m on');
+    assert.equal(lineOfSight(cols, ox, y, oz, cx, y, cz), false, `${what}: the eye sees through the cabin`);
+    // without the cabin the same shot goes through the car, but where the model has a cab of its own among the lower boxes (the tractor's, the van's, the pickup's)
+    const was = raycast(lower, ox, y, oz, dx, 0, dz, 3.2, { noGround: true, bullets: true });
+    assert.ok(was === null || was.box.maxY > 0.9, `${what}: without the cabin the same shot goes through, or meets a cab that stands above 0.9 m`);
+    if (was === null) through.n++;
+    tried++;
+  }
+  return tried;
+}
+const through = { n: 0 };
+
+test('cabin: on the nine maps a shot at the middle of the cabin of every car hits it, a look is stopped, and a walker on the roof of its lower box is not touched by it', () => {
+  let shots = 0, cars = 0;
+  for (const id of MAP_IDS.filter((m) => m !== 'block')) {
+    const L = generateLayout(id), cols = layoutColliders(L);
+    L.pieces.forEach((p, i) => {
+      if (p.type !== 'car') return;
+      const cabin = cols.find((c) => c.part === 'piece' && c.ref === i && c.bulletOnly), low = cols.find((c) => c.part === 'piece' && c.ref === i && !c.bulletOnly);
+      assert.ok(cabin && low, `${id} car ${i} (${p.model}) has a lower box and a cabin`);
+      assert.equal(cabin.bulletOnly, true);
+      const k = cabinBoxOf(p.model, noseYawOf(p, i));
+      near(cabin.maxY - cabin.minY, k.y1 - k.y0, 1e-9, id);
+      shots += shootCabin(`${id} car ${i} (${p.model})`, cols, cabin);
+      // a player on the car: at 0.9 m, in the cabin box, nothing pushes him and he stays on the lower box
+      const others = cols.filter((c) => c !== cabin && c !== low);
+      const at = { x: (cabin.minX + cabin.maxX) / 2, y: low.maxY, z: (cabin.minZ + cabin.maxZ) / 2, vx: 0, vy: 0, vz: 0, radius: PLAYER.radius, height: PLAYER.height, onGround: true };
+      if (!overlapsAny(at, others)) {
+        assert.equal(overlapsAny(at, cols), false, `${id} car ${i}: the cabin is not in the way of a player standing on the car`);
+        for (let n = 0; n < 60; n++) stepBody(at, 1 / 60, cols, { gravity: PLAYER.gravity, stepHeight: 0.46 });
+        near(at.y, low.maxY, 1e-6, `${id} car ${i}: he stands on the lower box`);
+      }
+      cars++;
+    });
+  }
+  assert.ok(cars >= 25, 'cars on the nine maps: ' + cars);
+  assert.ok(shots >= cars * 2.5, `shots tried: ${shots} of ${cars * 4}`);
+  assert.ok(through.n >= shots * 0.9, `and without the cabins they go through: ${through.n} of ${shots}`);
+});
+
+test('cabin: the block has the cabin of each of its 8 street cars and 6 parking places, and its grid, cover points and riders\' loops are those without them', () => {
+  const { world, spots } = block();
+  const top = world.colliders.filter((c) => c.bulletOnly), lower = world.colliders.filter((c) => !c.bulletOnly);
+  assert.equal(top.length, 14, 'one cabin for each of the 14 cars');
+  assert.ok(top.every((c) => c.minY === 0.9 || (c.minY > 0.89 && c.minY < 0.91)), 'on the lower box of a car, 0.9 m');
+  // each car: its cabin is the one cabinBoxOf says for the way it is drawn (the nose to +x along x, to -z across, the other way when flipped)
+  for (const s of spots) {
+    assert.equal(s.boxes.length, 2, `${s.id} at ${s.x}, ${s.z}: the lower box and the cabin`);
+    // an independent oracle for the way the cars of the block stand: nose to +x along x, to -z across, the other way round when flipped
+    const nose = (Math.abs(Math.sin(s.yaw)) < 0.5 ? 0 : QUARTER) + (s.flip ? Math.PI : 0), [low, cabin] = s.boxes, k = cabinBoxOf(s.id, nose);
+    assert.equal(cabin.bulletOnly, true);
+    near((cabin.minX + cabin.maxX) / 2, s.x + k.ox, 1e-9, `${s.id} x`); near((cabin.minZ + cabin.maxZ) / 2, s.z + k.oz, 1e-9, `${s.id} z`);
+    near(cabin.maxX - cabin.minX, k.sx, 1e-9, `${s.id} sx`); near(cabin.maxZ - cabin.minZ, k.sz, 1e-9, `${s.id} sz`);
+    near(cabin.minY, low.maxY, 1e-9, 'on the lower box'); near(cabin.maxY, k.y1, 1e-9, 'up to the roof');
+  }
+  for (const p of PARKING) {
+    const mine = top.filter((c) => Math.abs((c.minX + c.maxX) / 2 - p.x) < 3.5 && Math.abs((c.minZ + c.maxZ) / 2 - p.z) < 3.5);
+    assert.equal(mine.length, 1, p.id + ' has one cabin');
+    const k = cabinBoxOf(p.id, p.yaw);
+    near((mine[0].minX + mine[0].maxX) / 2, p.x + k.ox, 1e-9, p.id + ' x'); near((mine[0].minZ + mine[0].maxZ) / 2, p.z + k.oz, 1e-9, p.id + ' z');
+    near(mine[0].maxX - mine[0].minX, k.sx, 1e-9, p.id + ' sx'); near(mine[0].maxZ - mine[0].minZ, k.sz, 1e-9, p.id + ' sz');
+  }
+  // the grid of the bots and the cover points: those of the colliders without the cabins, cell for cell
+  const nav = world.nav, bare = new NavGrid(nav.half, nav.cell, nav.margin);
+  for (const c of lower) bare.addBox(c);
+  assert.deepEqual(Array.from(nav.count), Array.from(bare.count), 'the grid of the block is the grid without the cabins');
+  assert.deepEqual(generateCoverPoints(world.colliders, nav), generateCoverPoints(lower, bare), 'and so are the cover points');
+  // the riders' loops keep the same room: the nearest a box of 0.42 m or taller comes to each loop
+  for (const route of levelRoutes()) assert.equal(routeClearance(route, world.colliders), routeClearance(route, lower), route.id + ': the clearance of the loop');
+  // the same shots as on the nine maps: every cabin is hit from the side that is free
+  let shots = 0;
+  for (const c of top) shots += shootCabin('a car of the block at ' + ((c.minX + c.maxX) / 2).toFixed(1) + ', ' + ((c.minZ + c.maxZ) / 2).toFixed(1), world.colliders, c);
+  assert.ok(shots >= 30, 'shots tried: ' + shots + ' of 56');
+});
+
+test('cabin: the block has the colliders it had, 1043 of 0.42 m or taller, and the cabins make 14 more', () => {
+  // the file of before the cabins held 1043 boxes and this test held the block to it box for box: those 1043 are what is here besides the 14 cabins
+  const world = block().world, now = streetSnapshot(world), cabins = world.colliders.filter((c) => c.bulletOnly);
+  assert.equal(cabins.length, 14);
+  assert.equal(now.length - cabins.length, 1043, 'the colliders taller than 0.42 m that are no cabins');
+  assert.equal(now.filter((c) => Math.abs(c[1] - 0.9) < 1e-9).length >= 14, true, 'the cabins start at 0.9 m');
+});
+
+test('cabin: the list of the cars of the block in tools/fleet-stats.mjs (which counts what they cost) is the cars World.build stands: model, place, state, paint, tarpaulin, nose', () => {
+  const { spots } = block();
+  assert.equal(spots.length, 8);
+  const streetCars = BLOCK.slice(0, 9).filter((o) => o.id !== 'cyberbus');
+  assert.equal(streetCars.length, 8, 'the eight street cars of the list');
+  for (const s of spots) {
+    const o = streetCars.find((c) => c.id === s.id && c.x === s.x && c.z === s.z);
+    assert.ok(o, `${s.id} at ${s.x}, ${s.z} is in the list`);
+    assert.equal(o.state ?? 'parked', s.state, `${s.id} at ${s.x}, ${s.z}: its state`);
+    assert.equal(!!o.tarp, s.covered, `${s.id}: a tarpaulin when it is covered`);
+    assert.equal(o.paint, s.paint, `${s.id}: its paint`);
+    const nose = (Math.abs(Math.sin(s.yaw)) < 0.5 ? 0 : QUARTER) + (s.flip ? Math.PI : 0);
+    near(Math.cos(o.yaw), Math.cos(nose), 1e-9, `${s.id}: the nose`); near(Math.sin(o.yaw), Math.sin(nose), 1e-9, `${s.id}: the nose`);
+  }
+  assert.deepEqual(spots.map((s) => s.state).sort(), ['burnt', 'burnt', 'parked', 'parked', 'parked', 'parked', 'parked', 'wrecked'], 'two burnt out, one wreck that has not burnt, five whole');
+  assert.deepEqual(BLOCK.slice(9), PARKING, 'the six parking places are PARKING itself');
 });

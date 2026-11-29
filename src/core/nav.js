@@ -20,9 +20,9 @@ export class NavGrid {
   toWorld(c) { return -this.half + (c + 0.5) * this.cell; }
   inside(cx, cz) { return cx >= 0 && cz >= 0 && cx < this.n && cz < this.n; }
 
-  /** Does this collider block walking agents? */
+  /** Does this collider block walking agents? (A box that is only for bullets, the cabin of a car, does not.) */
   static blocks(box) {
-    return box.solid && box.maxY > 0.42 && box.minY < 1.7 && box.navIgnore !== true;
+    return box.solid && box.maxY > 0.42 && box.minY < 1.7 && box.navIgnore !== true && box.bulletOnly !== true;
   }
 
   _range(box) {

@@ -1,7 +1,7 @@
 import { test, assert, near } from '../harness.mjs';
 import {
   makeBox, boxFromMinMax, aabb, stepBody, moveBody, rayAABB, raycast, rayBox, lineOfSight, raySphere, rayVerticalCylinder,
-  overlapsAny, COLLISION_DEFAULTS,
+  overlapsAny, standingHeight, COLLISION_DEFAULTS,
 } from '../../src/core/collision.js';
 
 const body = (o = {}) => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, radius: 0.35, height: 1.8, onGround: false, ...o });
@@ -100,4 +100,59 @@ test('ray against a sphere and a vertical cylinder', () => {
   assert.equal(raySphere(0, 3, -5, 0, 0, 1, 0, 0, 0, 1), -1);
   near(rayVerticalCylinder(0, 1, -5, 0, 0, 1, 0, 0, 2, 0, 0.5), 4.5);
   assert.equal(rayVerticalCylinder(0, 3, -5, 0, 0, 1, 0, 0, 2, 0, 0.5), -1);
+});
+
+// ---- wave 18: a box only for bullets and the eye (bulletOnly): the upper box of a parked car (core/fleet cabinBoxOf)
+// The lower box of a car (0.9 m, colliderOf) is what bodies, the grid and the cover points see; above it the cabin stands
+// as a second box that only a bullet or a line of sight meets. The roof of a car is shot at, and not walked into.
+const lowerCar = () => makeBox(5, 0.45, 0, 4, 0.9, 2);
+const cabin = () => makeBox(5, 1.15, 0, 2, 0.5, 1.8, { bulletOnly: true });   // 0.9 .. 1.4 m, as a cabin on the car
+
+test('a bulletOnly box is not in the way of a body: a walker on the car goes through it and a jumper lands on the box below, not on it', () => {
+  // the walker stands on the car (a jump onto the roof of 0.9 m) and walks along it, through the cabin box
+  const walk = body({ x: 3.4, y: 0.9, z: 0, onGround: true });
+  for (let i = 0; i < 120; i++) { walk.vx = 3; stepBody(walk, 1 / 120, [lowerCar(), cabin()]); }
+  assert.ok(walk.x > 6.2, 'the walker crossed the cabin: x=' + walk.x);
+  assert.ok(Math.abs(walk.y - 0.9) < 1e-6, 'and is not lifted on to the cabin box: y=' + walk.y);
+  // a jump at the car from the street: 1.1 m high clears 0.9 m, and the body keeps going over the roof, through the cabin box
+  const jump = body({ x: 2.0, y: 0, z: 0 });
+  jump.vy = Math.sqrt(2 * COLLISION_DEFAULTS.gravity * 1.1);
+  for (let i = 0; i < 240; i++) { jump.vx = 2.2; stepBody(jump, 1 / 120, [lowerCar(), cabin()]); }
+  assert.ok(jump.x > 5, 'the jumper crossed the cabin box: x=' + jump.x);
+  assert.ok(jump.y >= 0, 'and did not stop on it');
+  const up = body({ x: 2.0, y: 0, z: 0 });
+  up.vy = Math.sqrt(2 * COLLISION_DEFAULTS.gravity * 1.1);
+  let top = false;
+  for (let i = 0; i < 100; i++) { up.vx = 2.2; stepBody(up, 1 / 120, [lowerCar(), cabin()]); if (up.onGround && up.x > 3.4 && up.x < 6) top = Math.abs(up.y - 0.9) < 1e-6; }
+  assert.ok(top, 'it landed on the lower box, 0.9 m, in the shadow of the cabin box: y=' + up.y + ' x=' + up.x);
+  // a solid box of the same shape stops the walker: the flag is what makes the difference
+  const wall = body({ x: 3.4, y: 0.9, z: 0, onGround: true });
+  for (let i = 0; i < 120; i++) { wall.vx = 3; stepBody(wall, 1 / 120, [lowerCar(), makeBox(5, 1.15, 0, 2, 0.5, 1.8)]); }
+  assert.ok(wall.x < 3.7, 'without the flag the cabin is a wall: x=' + wall.x);
+});
+
+test('a bulletOnly box is not overlapped by a body, and no height is taken from it', () => {
+  const inside = body({ x: 5, y: 0.9, z: 0 });                // on the car, in the middle of the cabin box
+  assert.equal(overlapsAny(inside, [cabin()]), false);
+  assert.equal(overlapsAny(inside, [makeBox(5, 1.15, 0, 2, 0.5, 1.8)]), true, 'the same box without the flag is overlapped');
+  // a spawn stands on the highest low box under it (up to maxStep): the lower box of the car, never the box that is only for bullets
+  assert.equal(standingHeight(5, 0, 0.35, [lowerCar(), cabin()], 1.0), 0.9, 'a spawn on the car stands at 0.9');
+  const low = (props) => makeBox(5, 0.4, 0, 2, 0.8, 1.8, props);
+  assert.equal(standingHeight(5, 0, 0.35, [low({})], 1.0), 0.8, 'a box of 0.8 m is ground to a spawn');
+  assert.equal(standingHeight(5, 0, 0.35, [low({ bulletOnly: true })], 1.0), 0, 'and is none when it is only for bullets');
+});
+
+test('a bullet and a line of sight meet a bulletOnly box, any other ray goes through it', () => {
+  const cols = [lowerCar(), cabin()];
+  const shot = raycast(cols, 0, 1.2, 0, 1, 0, 0, 50, { bullets: true, noGround: true });
+  assert.ok(shot && shot.box === cols[1], 'a shot at 1.2 m hits the cabin box');
+  near(shot.t, 4, 1e-9);
+  assert.equal(shot.nx, -1);
+  assert.equal(raycast(cols, 0, 1.2, 0, 1, 0, 0, 50, { noGround: true }), null, 'a ray that is not a bullet (a wall probe, a mount of a sign) goes through');
+  assert.ok(raycast(cols, 0, 0.5, 0, 1, 0, 0, 50, { noGround: true }).box === cols[0], 'the lower box is met by every ray');
+  assert.equal(lineOfSight(cols, 0, 1.2, 0, 10, 1.2, 0), false, 'the eye does not see through the cabin');
+  assert.equal(lineOfSight(cols, 0, 1.2, 3, 10, 1.2, 3), true, 'and sees beside it');
+  assert.equal(lineOfSight(cols, 0, 1.6, 0, 10, 1.6, 0), true, 'and over it');
+  assert.ok(rayAABB({ x: 0, y: 1.2, z: 0 }, { x: 1, y: 0, z: 0 }, 50, cols, { bullets: true }).collider === cols[1]);
+  assert.equal(rayAABB({ x: 0, y: 1.2, z: 0 }, { x: 1, y: 0, z: 0 }, 50, cols), null);
 });

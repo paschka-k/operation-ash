@@ -5,14 +5,18 @@
 
 import * as THREE from 'three';
 import { lerp, clamp, vnoise, curve, place, MIRROR, sub, cross } from './math.js';
-import { C, CHAR, bodyPaint, burnt } from './surfaces.js';
+import { C, CHAR, bodyPaint, burnt, unlit } from './surfaces.js';
 import { footprintOf } from '../../core/fleet.js';
 import { Mesher } from './mesher.js';
 import { wheelMesher, buildWheel } from './wheels.js';
-import { paneKept } from './wear.js';
+import { paneKept, paneBroken } from './wear.js';
 
 /** How far the body may stand out of its ground plan, metres (the ground plan test of the task allows a centimetre). */
 const FIT = 0.006;
+
+/** The list of a wreck that has not burnt (radians): a roll across and a pitch along, about the height LEAN_ABOUT (m). A burnt one leans 0.012 and 0.008. */
+const LEAN = { roll: 0.02, pitch: -0.01 };
+const LEAN_ABOUT = 0.9;
 
 /** The glass of a door mirror: reflective and dark, but not a pane (the panes are C.glass and C.clear, which go to the glass geometry). */
 const MIRROR_GLASS = { color: 0x5c646c, metal: 0.9, rough: 0.06 };
@@ -76,7 +80,10 @@ export class Car {
   constructor(v, o) {
     this.v = v;
     this.burnt = o.state === 'burnt';
+    this.wrecked = o.state === 'wrecked';      // wrecked without having burnt: its own paint, some windows out, flat tyres, a lean, its lamps out
     this.paint = this.burnt ? CHAR : bodyPaint(o.paint);
+    this.glassCells = 0;                        // the cells of the hull that are glass, on both sides (_loft counts them)
+    this.brokenCells = 0;                       // and how many of them are knocked out
     this.m = new Mesher();          // the body: sinks when the car burnt out
     this.g = new Mesher();          // the panes of glass (only whole cars have any: the windows of a wreck are holes)
     this.mir = new Mesher();        // the door mirrors, the one thing that stands out of the ground plan of the model
@@ -94,8 +101,8 @@ export class Car {
   /** Note a part of the car by name ('wiper blade', 'seat', ...): tests and tools read the list from the geometry of the model. */
   part(name, n = 1) { for (let i = 0; i < n; i++) this.parts.push(name); }
 
-  /** A paint as this car wears it (burnt: charred, lamps out). */
-  p(paint) { return this.burnt ? (paint === this.paint || (paint && paint.body) ? CHAR : burnt(paint)) : paint; }
+  /** A paint as this car wears it (burnt: charred, lamps out; wrecked: as it was, but its lamps are out). */
+  p(paint) { return this.burnt ? (paint === this.paint || (paint && paint.body) ? CHAR : burnt(paint)) : this.wrecked ? unlit(paint) : paint; }
 
   // ------------------------------------------------------------------ hull
   /**
@@ -215,7 +222,7 @@ export class Car {
       return l < 1e-8 ? f : [s[0] / l, s[1] / l, s[2] / l];
     };
     const open = def.inner || (() => false);
-    this.glassCells = 0;
+    this.glassCells = 0; this.brokenCells = 0;
     // The inside of the shell: an open car's cockpit has it all (the tub and its floor). A wreck has the shards of the panes that are left,
     // and nothing else here: a floor and a far wall come from _tub, coarse, because the skin is closed wherever it is not a window.
     const inside = (A, B, Cc, D, nA, nB, nC, nD, ip, s) => {
@@ -226,25 +233,29 @@ export class Car {
       else { this.m.tri(m(iA), m(iB), m(iC), ip, neg(nA), neg(nB), neg(nC)); this.m.tri(m(iA), m(iC), m(iD), ip, neg(nA), neg(nC), neg(nD)); }
     };
     for (let i = 0; i < N - 1; i++) {
-      const xm = (xs[i] + xs[i + 1]) / 2, mid = this.burnt ? this.sectionAt(xm) : null;
+      const xm = (xs[i] + xs[i + 1]) / 2, mid = this.burnt || this.wrecked ? this.sectionAt(xm) : null;
       for (let j = 0; j < K - 1; j++) {
         const f = fn[i][j];
         if (!f) continue;
         let paint = this.paintAt(xm, j);
-        const sunk = open(xm, j), hole = this.burnt && (paint === C.glass || paint === C.clear);
+        const glassy = paint === C.glass || paint === C.clear;
+        const sunk = open(xm, j), hole = this.burnt && glassy;
         if (hole || j === 0) paint = null;      // the glass of a wreck is gone; the underside is not built, nobody sees it
         const A = P(i, j), B = P(i + 1, j), Cc = P(i + 1, j + 1), D = P(i, j + 1);
         const nA = vn(i, j, f), nB = vn(i + 1, j, f), nC = vn(i + 1, j + 1, f), nD = vn(i, j + 1, f);
         for (const s of [1, -1]) {
           const m = (p) => [p[0], p[1], p[2] * s], mn = (n) => [n[0], n[1], n[2] * s];
-          if (paint) {
+          // a wreck that has not burnt has some of its panes knocked out, in coherent patches (wear.js paneBroken); the cell is a hole, and what
+          // stands is glass as on a whole car
+          const smash = this.wrecked && glassy && !sunk && paneBroken(xm, mid[j][1], j, s);
+          if (glassy && !sunk) { this.glassCells++; if (smash || hole) this.brokenCells++; }
+          if (paint && !smash) {
             const pp = this.p(paint), M = this.out(pp);
             if (s > 0) { M.tri(A, B, Cc, pp, nA, nB, nC); M.tri(A, Cc, D, pp, nA, nC, nD); }
             else { M.tri(m(A), m(Cc), m(B), pp, mn(nA), mn(nC), mn(nB)); M.tri(m(A), m(D), m(Cc), pp, mn(nA), mn(nD), mn(nC)); }
           }
           if (sunk) inside(A, B, Cc, D, nA, nB, nC, nD, this.burnt ? C.charTub : j === 0 ? C.floor : C.tub, s);
           else if (hole) {
-            this.glassCells++;
             if (paneKept(xm, mid[j][1], j, s)) inside(A, B, Cc, D, nA, nB, nC, nD, C.charInside, s);     // wear.js breakGlass turns it round into a shard
           }
         }
@@ -491,7 +502,7 @@ export class Car {
    */
   axle(x, o) {
     const R = o.R ?? this.v.wheelR;
-    const flat = this.burnt;
+    const flat = this.burnt || this.wrecked;       // a wreck sits on flat tyres
     const y = flat ? R * 0.8 : R;
     this.axles.push({ x, R, y: R, yDrawn: y, ra: o.ra ?? R + 0.055, trapezoid: o.arch === 'trapezoid', rise: o.rise, wellDepth: o.wellDepth, open: !!o.open, o });
   }
@@ -500,8 +511,8 @@ export class Car {
     for (const a of this.axles) {
       const o = a.o, st = this.stAt(a.x), w = o.w ?? 0.24;
       const zw = o.z ?? st.hw - w / 2 - (o.inset ?? 0.035);
-      const key = [o.style, a.R.toFixed(3), w.toFixed(3), (o.rimR ?? a.R * 0.68).toFixed(3), o.caliper || '', this.burnt ? 'b' : 'p'].join('|');
-      const wm = wheelMesher(key, () => buildWheel(a.R, w, o, this.burnt));
+      const key = [o.style, a.R.toFixed(3), w.toFixed(3), (o.rimR ?? a.R * 0.68).toFixed(3), o.caliper || '', this.burnt ? 'b' : this.wrecked ? 'f' : 'p'].join('|');
+      const wm = wheelMesher(key, () => buildWheel(a.R, w, o, this.burnt, this.burnt || this.wrecked));
       const drop = a.y - a.yDrawn;
       for (const s of [1, -1]) {
         const zs = s * zw;
@@ -634,7 +645,8 @@ export class Car {
 
   // ------------------------------------------------------------------ finish
   /**
-   * The model: {geometry, glass, proxy, triangles, wheelTris, mirrorTris, cabinTris, parts, fit}. cabinTris is what addCabin built (interior.js). fit is the farthest _fit had to press a
+   * The model: {geometry, glass, proxy, triangles, wheelTris, mirrorTris, cabinTris, glassCells, brokenCells, parts, fit, sag}. cabinTris is what addCabin built (interior.js);
+   * glassCells the cells of the hull that are glass and brokenCells those that are knocked out; sag how far a wreck sits down on its tyres (metres, 0 for a whole car). fit is the farthest _fit had to press a
    * vertex of the body or the glass back, metres (0: the builders laid everything inside the plan). geometry is the body, then the
    * door mirrors (mirrorTris of its triangles), then the wheels (wheelTris): the order the ground plan test and the
    * wheels' golden numbers rely on.
@@ -642,19 +654,28 @@ export class Car {
   finish() {
     this._wheels();
     const out = new Mesher();
-    const sag = this.burnt ? this.axles.reduce((s, a) => Math.max(s, a.drop || 0), 0) : 0;
-    // a burnt car sits down on its rims, a little lopsided
-    const lean = this.burnt ? place(0, -sag, 0, 0.012, 0, -0.008) : null;
+    const sunk = this.burnt || this.wrecked;
+    const sag = sunk ? this.axles.reduce((s, a) => Math.max(s, a.drop || 0), 0) : 0;
+    // a burnt car sits down on its rims, a little lopsided; a wrecked one on its flat tyres, listing a little more: it turns about the height of the
+    // belt (LEAN_ABOUT), where the body is widest, so that the plan of the body does not grow out of the ground plan of its model
+    const lean = this.burnt ? place(0, -sag, 0, 0.012, 0, -0.008)
+      : this.wrecked ? place(0, -sag + LEAN_ABOUT, 0, LEAN.roll, 0, LEAN.pitch).multiply(place(0, -LEAN_ABOUT, 0)) : null;
     out.merge(this.m, lean);
     const nBody = out.pos.length;
     out.merge(this.mir, lean);
     out.merge(this.w);
-    const fit = Math.max(this._fit(out.pos, 0, nBody), this._fit(this.g.pos, 0, this.g.pos.length));
-    const { geometry, glass } = this.splitGlass(out);
+    // the panes that are left of a wreck sit down with it
+    let panes = this.g;
+    if (lean && this.g.triangles) { panes = new Mesher(); panes.merge(this.g, lean); }
+    const fit = Math.max(this._fit(out.pos, 0, nBody), this._fit(panes.pos, 0, panes.pos.length));
+    const { geometry, glass } = this.splitGlass(out, panes);
     geometry.computeBoundingBox();
     const proxy = this._proxyGeometry(sag);
     // the wheels are the tail of the geometry: wheelTris of its triangles
-    return { geometry, glass, proxy, triangles: out.triangles + this.g.triangles, wheelTris: this.w.triangles, mirrorTris: this.mir.triangles, cabinTris: this.cabinTris || 0, parts: this.parts.slice(), fit };
+    return {
+      geometry, glass, proxy, triangles: out.triangles + this.g.triangles, wheelTris: this.w.triangles, mirrorTris: this.mir.triangles,
+      cabinTris: this.cabinTris || 0, glassCells: this.glassCells, brokenCells: this.brokenCells, parts: this.parts.slice(), fit, sag,
+    };
   }
 
   /**
@@ -680,8 +701,8 @@ export class Car {
    * The geometry of the merged body and wheels, and the panes of glass (built apart, see out()) as a geometry of
    * their own in the same vertex format, or null when the model has none: the windows of a wreck are holes.
    */
-  splitGlass(out) {
-    return { geometry: out.geometry(), glass: this.g.triangles ? this.g.geometry() : null };
+  splitGlass(out, panes = this.g) {
+    return { geometry: out.geometry(), glass: panes.triangles ? panes.geometry() : null };
   }
 
   _proxyGeometry(sag) {

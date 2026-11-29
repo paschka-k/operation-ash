@@ -1,6 +1,7 @@
 // The golden test of the vehicle geometry (wave 17, task 01). world/fleet.js was one file of 1728 lines and is
 // now the modules of src/world/fleet/; the numbers of the 26 variants (13 models x parked/burnt) must not move:
 // the vertices of the wheels and of the rest of the body, their bounding boxes, and the shadow/occlusion proxy.
+// Wave 18, task 05 adds the 13 variants of the wreck that has not burnt (wrecked): 39 in all.
 // The numbers are in tests/tools/golden/: wheels.json and body.json, apart, so that the wheels and the body can
 // be changed by different hands. They were taken from the one-file world/fleet.js before it was split. Whoever
 // changes the wheels or the body on purpose records the new numbers: `npm run fleet -- --golden wheels|body`.
@@ -51,16 +52,17 @@ const WHEEL_BASE = {
 const WHEEL_SAVING = 0.35;
 const NOW = goldenNumbers();
 
-const keys = [];
-for (const v of FLEET) for (const state of ['parked', 'burnt']) keys.push(v.id + '|' + state);
+const keys = [], oldKeys = [];
+for (const v of FLEET) for (const state of ['parked', 'burnt', 'wrecked']) { keys.push(v.id + '|' + state); if (state !== 'wrecked') oldKeys.push(v.id + '|' + state); }
 
 function sameBox(got, want, what, eps = EPS) {
   assert.equal(got.length, 6, what);
   for (let k = 0; k < 6; k++) assert.ok(Math.abs(got[k] - want[k]) <= eps, `${what}: bbox[${k}] is ${got[k]}, golden ${want[k]}`);
 }
 
-test('golden: the golden files hold the 26 variants, wheels and body apart', () => {
-  assert.equal(keys.length, 26);
+test('golden: the golden files hold the 39 variants (13 models x parked, burnt, wrecked), wheels and body apart', () => {
+  assert.equal(keys.length, 39);
+  assert.equal(oldKeys.length, 26, 'the 26 of before the wrecks, whose numbers have not moved');
   assert.deepEqual(Object.keys(WHEELS).sort(), [...keys].sort());
   assert.deepEqual(Object.keys(BODY).sort(), [...keys].sort());
   for (const k of keys) assert.ok(Number.isInteger(WHEELS[k].verts) && Number.isInteger(BODY[k].verts) && Number.isInteger(BODY[k].proxyVerts), k + ': vertex counts');
@@ -72,8 +74,8 @@ test('golden: what the files record is held by numbers no file records: the grou
   // typed in by hand: the recorded boxes stay inside the plan, the recorded counts under the budget.
   for (const v of FLEET) {
     const f = footprintOf(v.id);
-    for (const state of ['parked', 'burnt']) {
-      const k = v.id + '|' + state, slack = state === 'burnt' ? 0.02 : 0.01, B = FLEET_BUDGET.model[v.id];
+    for (const state of ['parked', 'burnt', 'wrecked']) {
+      const k = v.id + '|' + state, slack = state === 'parked' ? 0.01 : 0.02, B = FLEET_BUDGET.model[v.id];
       // lengthwise: the body, its hull and the wheels (the mirrors stand at the doors; the box of the body has them sideways)
       for (const [what, box] of [['body', BODY[k].bbox], ['hull', BODY[k].proxyBbox], ['wheels', WHEELS[k].bbox]]) {
         assert.ok(box[0] >= -f.length / 2 - slack && box[3] <= f.length / 2 + slack, `${k} ${what}: x ${box[0]} .. ${box[3]} against ${f.length}`);
@@ -94,9 +96,14 @@ test('golden: the wheels of every variant keep their vertices and their bounding
   }
 });
 
-test('wheels: the wheels of every whole model have at least 35 % fewer triangles than before wave 17, a wreck at least 30 %', () => {
-  assert.deepEqual(Object.keys(WHEEL_BASE).sort(), [...keys].sort());
-  for (const k of keys) {
+test('wheels: the wheels of every whole model have at least 35 % fewer triangles than before wave 17, a wreck at least 30 %, and a wreck that has not burnt no more than the whole car', () => {
+  assert.deepEqual(Object.keys(WHEEL_BASE).sort(), [...oldKeys].sort());
+  for (const v of FLEET) {
+    // flat tyres of their own rubber, no steel ring and no drag blades: as many triangles as the whole car's wheels, or fewer
+    assert.ok(NOW.wheels[v.id + '|wrecked'].verts <= NOW.wheels[v.id + '|parked'].verts, `${v.id}: the wheels of the wreck`);
+    assert.ok(1 - NOW.wheels[v.id + '|wrecked'].verts / WHEEL_BASE[v.id + '|parked'] >= WHEEL_SAVING, `${v.id}: and they are 35 % fewer than the whole car's were before wave 17`);
+  }
+  for (const k of oldKeys) {
     const was = WHEEL_BASE[k], now = NOW.wheels[k].verts, saved = 1 - now / was;
     // a wreck's wheels were already cheaper on the cyberroadster (its drag tread is not drawn on a flat tyre), so it saves less there
     const want = k.endsWith('|parked') ? WHEEL_SAVING : 0.30;
@@ -193,7 +200,7 @@ test('golden: the proxy (shadows and occlusion) of every variant keeps its verti
 
 test('golden: the geometry reports its wheels, and its bounding box is the wheels and the body together', () => {
   for (const v of FLEET) {
-    for (const state of ['parked', 'burnt']) {
+    for (const state of ['parked', 'burnt', 'wrecked']) {
       const out = variantOf(v.id, state);
       const k = v.id + '|' + state, b = out.geometry.boundingBox;
       assert.ok(Number.isInteger(out.wheelTris) && out.wheelTris > 0, k + ': vehicleGeometry reports the triangles of its wheels (wheelTris)');
@@ -207,7 +214,7 @@ test('golden: the geometry reports its wheels, and its bounding box is the wheel
 
 test('pipeline: vehicleGeometry gives {geometry, glass, proxy}, the glass of the same vertex format or null', () => {
   for (const v of FLEET) {
-    for (const state of ['parked', 'burnt']) {
+    for (const state of ['parked', 'burnt', 'wrecked']) {
       const out = variantOf(v.id, state), k = v.id + '|' + state;
       assert.ok('glass' in out, k + ': the glass slot is there');
       assert.ok(out.geometry.isBufferGeometry && out.proxy.isBufferGeometry);

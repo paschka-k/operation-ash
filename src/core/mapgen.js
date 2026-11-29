@@ -28,7 +28,10 @@
 //   it is walled off to over its surface (the port's sea), invisible and passed by bullets.
 //   A car or a bus also carries `model`, the id of the model of core/fleet that stands there (picked from the
 //   piece's own seed, never from the generator's random numbers); its w x d are that model's footprint and its
-//   collider is the model's box, so the body does not stand out of it (wave 17).
+//   collider is the model's box, so the body does not stand out of it (wave 17). A car has the cabin of its model above that
+//   box as a second collider with `bulletOnly: true` (core/fleet cabinBoxOf; wave 18): bullets and the eye meet it, a body,
+//   the grid and the cover points do not. PIECE_SHAPES[type](piece, i) gives it when it is told the number i of the piece
+//   (the way the world layer turns the nose depends on it: noseYawOf).
 //
 // Collider boxes are makeBox boxes (core/collision) plus `part` ('wall' | 'floor' | 'roof' | 'parapet' |
 // 'partition' | 'piece' | 'perimeter') and `ref` (index of the building or the piece).
@@ -37,7 +40,7 @@ import { makeRng, clamp } from './math.js';
 import { makeBox, boxFromMinMax } from './collision.js';
 import { NavGrid } from './nav.js';
 import { buildRoute, levelRoutes, ROUTE_KEEP_CLEAR } from './routes.js';
-import { FLEET, pickVehicle, fitsPlace, placeOf, colliderOf, footprintOf, COLLIDER_H, quarterOf, noseAlongX } from './fleet.js';
+import { FLEET, pickVehicle, pickPaint, vehicleOf, fitsPlace, placeOf, colliderOf, cabinBoxOf, footprintOf, COLLIDER_H, quarterOf, noseAlongX } from './fleet.js';
 
 const HALF = 45;
 /** Everything but the perimeter stays this far inside the arena. */
@@ -77,6 +80,46 @@ const VEHICLE_SLOTS = { car: ['car', 'sport'], bus: 'bus' };
  * The world layer takes the flip of the nose, the tarpaulin and the paint of a vehicle from it as well.
  */
 export const pieceSeed = (p, i) => Math.round(p.x * 10) * 31 + Math.round(p.z * 10) * 17 + i;
+
+/**
+ * The yaw a car or bus piece is drawn at: the nearest quarter of its own yaw, and the nose turned the other way round for the
+ * odd seeds (half of the vehicles of a map stand the other way). The world layer draws a vehicle at this yaw (world/mapbuild.js
+ * fleetPiece through vehicleLook), and the cabin box stands where the cabin of that drawing is, so both ask it. i: the number of the
+ * piece in its layout.
+ */
+export const noseYawOf = (p, i) => quarterOf(p.yaw) * QUARTER + (pieceSeed(p, i) % 2 ? Math.PI : 0);
+
+/** The paint a piece of a look is drawn in, when its model comes in it. */
+const PIECE_PAINT = { metalGray: 'silver', metalRed: 'red', metalYellow: 'white' };
+
+/**
+ * How a car or bus piece of a layout is drawn as its model, or null when the layout gave it none (the world layer draws its box):
+ * {id, x, y, z, yaw, state, paint, tarp, seed}, which world/fleet buildVehicle takes as it is. The one place that says it: the world
+ * layer (world/mapbuild.js fleetPiece) and the cost tool (tools/fleet-stats.mjs) both ask. No random number is drawn: all of it comes
+ * from the piece, its number i and the fires of the layout, so the layout and `world.rng` do not move.
+ *   state  'burnt' where a fire of the layout burns on the piece (within 0.3 m); else 'wrecked' where the look of the piece is scorched
+ *          metal (kind metalChar) and for a fourth of the others, by the size of the seed (WRECK_QUARTER); else 'parked'
+ *   tarp   1..4 over every third piece that is still whole and is not a bus (i % 3 === 0), 0 for the rest (a wreck has none)
+ *   paint  none for a burnt one (char); else the paint of the look of the piece when the model comes in it, else one the seed picks
+ */
+export function vehicleLook(p, i, fires = []) {
+  const id = p.model;
+  if (!id) return null;
+  const seed = pieceSeed(p, i);
+  const fire = fires.some((f) => Math.abs(f.x - p.x) < 0.3 && Math.abs(f.z - p.z) < 0.3);
+  const state = fire ? 'burnt' : p.kind === 'metalChar' || Math.abs(seed) % 4 === WRECK_QUARTER ? 'wrecked' : 'parked';
+  const tarp = state === 'parked' && p.type !== 'bus' && i % 3 === 0 ? 1 + (Math.abs(seed) % 4) : 0;
+  const want = PIECE_PAINT[p.kind];
+  const paint = state === 'burnt' ? undefined : vehicleOf(id).look.paints.includes(want) ? want : pickPaint(id, seed);
+  return { id, x: p.x, y: p.y || 0, z: p.z, yaw: noseYawOf(p, i), state, paint, tarp, seed };
+}
+
+/**
+ * Which quarter of the seeds (|seed| % 4) a whole vehicle is wrecked at, decided before the tarpaulin. The quarter that was written
+ * first (1, after the tarpaulin, by `seed % 4`) leaves the wrecks on three of the nine maps, those with scorched metal in them; this one
+ * is the quarter of the nine maps' own seeds that puts one on five (the port, the factory, the airfield, the night and the construction site).
+ */
+const WRECK_QUARTER = 3;
 
 /** The ground a model takes, m2. */
 const areaOf = (id) => { const f = footprintOf(id); return f.length * f.width; };
@@ -122,6 +165,16 @@ function vehicleBox(p, y0, h) {
   if (!c) return lbox(p, 0, y0, 0, p.w, h, p.d, { kind: 'metal' });
   return makeBox(p.x, (p.y || 0) + y0 + h / 2, p.z, c.sx, h, c.sz, { kind: 'metal' });
 }
+/**
+ * The cabin of a car piece as a box only for bullets and the eye, above its lower box: the cabin of its model turned the way the world
+ * layer draws it (noseYawOf of piece number i). None for a car without a model and for a call that does not say which piece it is.
+ */
+function cabinBox(p, i) {
+  const k = p.model && i !== undefined && cabinBoxOf(p.model, noseYawOf(p, i));
+  if (!k) return [];
+  const y0 = Math.min(p.h, COLLIDER_H), y = (p.y || 0);
+  return [makeBox(p.x + k.ox, y + (y0 + k.y1) / 2, p.z + k.oz, k.sx, k.y1 - y0, k.sz, { kind: 'metal', bulletOnly: true })];
+}
 /** n positions spread evenly from a to b (both ends included). */
 const spread = (a, b, n) => (n <= 1 ? [(a + b) / 2] : Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1)));
 /** Corner legs of a deck, plus legs at the quarter points of a long side (the middle stays free for stairs). */
@@ -138,10 +191,10 @@ export const stepsFor = (h) => Math.max(1, Math.ceil(h / RISE - 1e-9));
 /** Columns of a concrete frame along one side of length len. */
 const frameColumns = (len) => spread(-len / 2 + 0.225, len / 2 - 0.225, Math.ceil(len / 6) + 1);
 
-/** The colliders of every type of piece, from the piece alone (no randomness). */
+/** The colliders of every type of piece, from the piece alone (no randomness); a car is told its number i to have its cabin. */
 export const PIECE_SHAPES = {
   container: (p) => solidOf(p, 'metal'),
-  car: (p) => [vehicleBox(p, 0, Math.min(p.h, COLLIDER_H))],
+  car: (p, i) => [vehicleBox(p, 0, Math.min(p.h, COLLIDER_H)), ...cabinBox(p, i)],
   bus: (p) => [vehicleBox(p, 0.35, p.h - 0.35)],
   jersey: (p) => solidOf(p, 'concrete'),
   sandbags: (p) => solidOf(p, 'sand'),
@@ -406,7 +459,7 @@ function perimeterColliders() {
 
 /** Colliders of one piece, tagged with its index. */
 function pieceColliders(p, ref) {
-  return PIECE_SHAPES[p.type](p).map((c) => Object.assign(c, { part: 'piece', ref }));
+  return PIECE_SHAPES[p.type](p, ref).map((c) => Object.assign(c, { part: 'piece', ref }));
 }
 
 /**
@@ -621,6 +674,7 @@ class Plan {
    */
   blockedBy(boxes, o) {
     for (const c of boxes) {
+      if (c.bulletOnly) continue;      // the cabin of a car stands inside the footprint of its lower box
       const r = boxRect(c);
       if (outside(r)) return 'outside the arena';
       if (c.solid && c.maxY > 0.42 && this.loopGap(r) < (o.loopGap ?? 1.6)) return 'on a loop';
@@ -664,7 +718,7 @@ class Plan {
     const ref = this.pieces.length;
     if (VEHICLE_SLOTS[type]) boxes = this.standVehicle(p, ref, boxes, o);
     this.pieces.push(p);
-    for (const c of boxes) if (c.minY < 2 && c.maxY > 0.05) this.rects.push({ ...boxRect(c), kind: 'piece', key: 'p' + ref });
+    for (const c of boxes) if (!c.bulletOnly && c.minY < 2 && c.maxY > 0.05) this.rects.push({ ...boxRect(c), kind: 'piece', key: 'p' + ref });
     return ref;
   }
 
@@ -678,7 +732,7 @@ class Plan {
    */
   standVehicle(p, ref, placeBoxes, o) {
     for (const id of vehiclesFor(p, ref)) {
-      const f = footprintOf(id), q = { ...p, model: id, w: f.length, d: f.width }, boxes = PIECE_SHAPES[p.type](q);
+      const f = footprintOf(id), q = { ...p, model: id, w: f.length, d: f.width }, boxes = PIECE_SHAPES[p.type](q, ref);
       if (this.blockedBy(boxes, { ...o, spacing: 0.2, apron: 0.2, loopGap: ROUTE_KEEP_CLEAR })) continue;
       Object.assign(p, { model: id, w: f.length, d: f.width });
       return boxes;

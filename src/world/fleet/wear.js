@@ -56,6 +56,16 @@ export function applyWear(car) {
 
 const SHARD = lin(0x383d41);
 /**
+ * Whether the pane of a wreck that has not burnt, at the station x (the middle of the cell), whose band starts at height y, on the side
+ * (+1, -1), is knocked out: decided in coherent patches by the place on the car, so a window is gone here and stands there. The loft
+ * (car.js) leaves a hole where it says yes and builds the pane where it says no; no shard is left behind. About half of the cells of
+ * a model go (tests/tools/fleet-body.test.mjs holds each model to 30 to 70 %).
+ */
+export function paneBroken(xm, y, band, side) {
+  return vnoise(xm * 2.9 + 11.3, y * 3.7 + band * 1.3, side < 0 ? 4.1 : 8.7) < BROKEN_BELOW;
+}
+const BROKEN_BELOW = 0.53;
+/**
  * Whether the pane of a wreck at the station x (the middle of the cell), whose band starts at height y, on the side (+1, -1), is left in its
  * frame: decided in coherent patches by the place on the car, so a pane is knocked out here and stands there. The loft (car.js) builds the
  * shell behind a window only where this says yes; breakGlass turns it round into a shard.
@@ -158,6 +168,9 @@ const linOf = (p) => { const c = lin(p.color); return { r: c.r, g: c.g, b: c.b, 
  *           down to the primer at the bumper corners and the doors
  *   burnt:  rust low down and by the arches, soot on top, patches of ash and bare steel, and the dents: up to 4 cm
  *           pressed in towards the middle of the car, the normals following them
+ *   wrecked (a wreck that has not burnt): the lacquer, dirt and scuffs of a whole car, twice the scuffs, and dents of 4 to 6 cm; no soot or rust.
+ * o.also: other geometries of the same place (the panes of glass that are left in a wreck), dented with the same hollows by place,
+ * so that a pane follows its frame in.
  */
 export function wearInstance(geometry, seed, o = {}) {
   const A = geometry.attributes;
@@ -167,8 +180,12 @@ export function wearInstance(geometry, seed, o = {}) {
   const rnd = rngOf(seed), off = [rnd() * 70, rnd() * 70, rnd() * 70];
   const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { const v = w.P[i * 3 + k]; if (v < box[k]) box[k] = v; if (v > box[k + 3]) box[k + 3] = v; }
-  if (o.state === 'burnt') { charred(w, rnd, off, box); dent(w, rnd, off, box); } else polish(w, rnd, off, box, o);
+  const extra = (o.also || []).map((g) => ({ g, P: g.attributes.position.array, N: g.attributes.normal.array, n: g.attributes.position.count }));
+  if (o.state === 'burnt') { charred(w, rnd, off, box); dent(w, rnd, off, box, DENTS.burnt, extra); }
+  else if (o.state === 'wrecked') { polish(w, rnd, off, box, o); dent(w, rnd, off, box, DENTS.wrecked, extra); }
+  else polish(w, rnd, off, box, o);
   geometry.computeBoundingBox();
+  for (const e of extra) e.g.computeBoundingBox();
   return geometry;
 }
 
@@ -188,7 +205,7 @@ function polish(w, rnd, off, box, o) {
   const dirty = 0.3 + 0.7 * rnd();
   // scuffs: down to the primer at a bumper corner and on the doors, low
   const scuffs = [];
-  const count = 3 + Math.floor(rnd() * 3), zmax = Math.max(box[5], -box[2]);
+  const count = (o.state === 'wrecked' ? 7 : 3) + Math.floor(rnd() * 3), zmax = Math.max(box[5], -box[2]);       // a wreck is scraped twice as much
   for (let k = 0; k < count; k++) {
     const side = rnd() < 0.5 ? -1 : 1, ey = 0.28 + rnd() * 0.24;
     if (rnd() < 0.45) scuffs.push([rnd() < 0.5 ? box[0] : box[3], ey, side * zmax * (0.4 + rnd() * 0.4), 0.16 + rnd() * 0.1, 0.05 + rnd() * 0.05, 0.4]);
@@ -280,20 +297,31 @@ function charred(w, rnd, off, box) {
   }
 }
 
-/** The deepest a dent goes, metres. */
+/** The deepest a dent of a burnt shell goes, metres. */
 export const DENT_MAX = 0.04;
+/** The deepest a dent of a wreck that has not burnt goes, metres: it was hit, not burnt down (wave 18). */
+export const DENT_MAX_WRECKED = 0.06;
+/**
+ * The hollows of a place: how many (n and up to 3 more), how wide each is (r0 and a share of rSpan, metres), how deep (lo and a share of span)
+ * and the deepest the sum of them may be. A wreck that was hit has more of them, wider and deeper.
+ */
+const DENTS = {
+  burnt: { n: 8, r0: 0.2, rSpan: 0.42, lo: 0.014, span: 0.026, max: DENT_MAX },
+  wrecked: { n: 12, r0: 0.25, rSpan: 0.45, lo: 0.03, span: 0.03, max: DENT_MAX_WRECKED },
+};
 
 /**
  * Dents: a handful of round, crinkled hollows pressed in towards the middle of the car (a point of its axis, so the
  * bounding box can only shrink). A dent is a function of the position alone, so vertices that share a place move
  * together and nothing tears. The normals are tilted by the slope of the depth, so the light sees the hollows.
+ * spec: how deep (DENTS). extra: more sets of vertices {P, N, n} of the same place that the same hollows are pressed into.
  */
-function dent(w, rnd, off, box) {
+function dent(w, rnd, off, box, spec, extra = []) {
   const { P, N, n } = w;
-  const count = 8 + Math.floor(rnd() * 4), list = [];
+  const count = spec.n + Math.floor(rnd() * 4), list = [];
   for (let k = 0; k < count; k++) {
     const i = Math.floor(rnd() * n) * 3;
-    list.push([P[i], P[i + 1], P[i + 2], 0.2 + rnd() * 0.42, 0.014 + rnd() * 0.026]);
+    list.push([P[i], P[i + 1], P[i + 2], spec.r0 + rnd() * spec.rSpan, spec.lo + rnd() * spec.span]);
   }
   const depth = (x, y, z) => {
     let d = 0;
@@ -302,30 +330,33 @@ function dent(w, rnd, off, box) {
       if (q < 1) d += p[4] * (1 - q) * (1 - q);
     }
     if (d <= 0) return 0;
-    return Math.min(DENT_MAX, d * (0.7 + 0.6 * vnoise(x * 14 + off[0], y * 14 + off[1], z * 14 + off[2])));
+    return Math.min(spec.max, d * (0.7 + 0.6 * vnoise(x * 14 + off[0], y * 14 + off[1], z * 14 + off[2])));
   };
   const xlo = box[0] * 0.4, xhi = box[3] * 0.4, ym = (box[1] + box[4]) / 2, e = 0.04;
-  for (let i = 0; i < n; i++) {
-    const s = i * 3, x = P[s], y = P[s + 1], z = P[s + 2];
-    const d0 = depth(x, y, z);
-    if (d0 < 1e-4) continue;
-    // towards the axis of the car
-    let dx = clamp(x, xlo, xhi) - x, dy = ym - y, dz = -z;
-    const L = Math.hypot(dx, dy, dz) || 1;
-    dx /= L; dy /= L; dz /= L;
-    const nx = N[s], ny = N[s + 1], nz = N[s + 2];
-    // the slope of the depth along two tangents of the surface
-    let t1x = ny, t1y = -nx, t1z = 0, tl = Math.hypot(t1x, t1y);
-    if (tl < 0.2) { t1x = 0; t1y = nz; t1z = -ny; tl = Math.hypot(t1y, t1z) || 1; }
-    t1x /= tl; t1y /= tl; t1z /= tl;
-    const t2x = ny * t1z - nz * t1y, t2y = nz * t1x - nx * t1z, t2z = nx * t1y - ny * t1x;
-    const g1 = (depth(x + e * t1x, y + e * t1y, z + e * t1z) - depth(x - e * t1x, y - e * t1y, z - e * t1z)) / (2 * e);
-    const g2 = (depth(x + e * t2x, y + e * t2y, z + e * t2z) - depth(x - e * t2x, y - e * t2y, z - e * t2z)) / (2 * e);
-    const k = nx * dx + ny * dy + nz * dz > 0 ? -1 : 1;     // a normal that faces the inside (the inner shell, a shard) tilts the other way
-    let mx = nx + k * (g1 * t1x + g2 * t2x), my = ny + k * (g1 * t1y + g2 * t2y), mz = nz + k * (g1 * t1z + g2 * t2z);
-    const ml = Math.hypot(mx, my, mz) || 1;
-    N[s] = mx / ml; N[s + 1] = my / ml; N[s + 2] = mz / ml;
-    const d = Math.min(d0, 0.9 * L);
-    P[s] = x + dx * d; P[s + 1] = y + dy * d; P[s + 2] = z + dz * d;
-  }
+  const press = (P, N, n) => {
+    for (let i = 0; i < n; i++) {
+      const s = i * 3, x = P[s], y = P[s + 1], z = P[s + 2];
+      const d0 = depth(x, y, z);
+      if (d0 < 1e-4) continue;
+      // towards the axis of the car
+      let dx = clamp(x, xlo, xhi) - x, dy = ym - y, dz = -z;
+      const L = Math.hypot(dx, dy, dz) || 1;
+      dx /= L; dy /= L; dz /= L;
+      const nx = N[s], ny = N[s + 1], nz = N[s + 2];
+      // the slope of the depth along two tangents of the surface
+      let t1x = ny, t1y = -nx, t1z = 0, tl = Math.hypot(t1x, t1y);
+      if (tl < 0.2) { t1x = 0; t1y = nz; t1z = -ny; tl = Math.hypot(t1y, t1z) || 1; }
+      t1x /= tl; t1y /= tl; t1z /= tl;
+      const t2x = ny * t1z - nz * t1y, t2y = nz * t1x - nx * t1z, t2z = nx * t1y - ny * t1x;
+      const g1 = (depth(x + e * t1x, y + e * t1y, z + e * t1z) - depth(x - e * t1x, y - e * t1y, z - e * t1z)) / (2 * e);
+      const g2 = (depth(x + e * t2x, y + e * t2y, z + e * t2z) - depth(x - e * t2x, y - e * t2y, z - e * t2z)) / (2 * e);
+      const k = nx * dx + ny * dy + nz * dz > 0 ? -1 : 1;     // a normal that faces the inside (the inner shell, a shard) tilts the other way
+      let mx = nx + k * (g1 * t1x + g2 * t2x), my = ny + k * (g1 * t1y + g2 * t2y), mz = nz + k * (g1 * t1z + g2 * t2z);
+      const ml = Math.hypot(mx, my, mz) || 1;
+      N[s] = mx / ml; N[s + 1] = my / ml; N[s + 2] = mz / ml;
+      const d = Math.min(d0, 0.9 * L);
+      P[s] = x + dx * d; P[s + 1] = y + dy * d; P[s + 2] = z + dz * d;
+    }
+  };
+  for (const set of [{ P, N, n }, ...extra]) press(set.P, set.N, set.n);
 }

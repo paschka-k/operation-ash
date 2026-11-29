@@ -16,7 +16,7 @@ const BUCKET = 8;      // metres per spatial bucket
 export function generateCoverPoints(colliders, nav, reach = null) {
   const pts = [];
   for (const c of colliders) {
-    if (!c.solid) continue;
+    if (!c.solid || c.bulletOnly) continue;      // a box only for bullets (the cabin of a car) is no wall to stand behind
     const h = c.maxY - Math.max(0, c.minY);
     if (c.maxY < 1.1 || c.minY > 0.6 || h < 1.0) continue;
     const w = c.maxX - c.minX, d = c.maxZ - c.minZ;

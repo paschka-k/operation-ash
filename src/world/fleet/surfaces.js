@@ -123,5 +123,23 @@ export function burnt(p) {
   }
   return b;
 }
+// the lamps of a wreck that has not burnt: the lenses are whole, but nothing lights them
+const HOUSING = new THREE.Color(C.lamp.color);
+const unlitCache = new WeakMap();
+/**
+ * A lamp paint as it is when the lamp is out (a wrecked car's): the same surface, no glow, and the lens a good deal darker (a lens that
+ * only glows at night is a plain bright patch by day without its glow). Not a melted lamp: that is wear.js meltLamps, of a burnt car.
+ * A paint that does not glow is returned as it is, and an unlit one is returned itself.
+ */
+export function unlit(p) {
+  if (!p || p.unlit || !(p.glow > 0)) return p;
+  let u = unlitCache.get(p);
+  if (!u) {
+    u = { color: new THREE.Color(p.color).lerp(HOUSING, 0.62).getHex(), metal: p.metal, rough: p.rough, glow: 0, unlit: true };
+    unlitCache.set(p, u);
+  }
+  return u;
+}
+
 /** The mottled shell of a burnt body (colour chosen per vertex in Mesher). */
 export const CHAR = { color: C.soot.color, metal: 0.18, rough: 0.9, mottle: true, burnt: true };

@@ -217,6 +217,12 @@ test('fleet: FLEET_BUDGET holds the triangles the fleet cost before wave 17, per
   assert.deepEqual(Object.keys(B.model).sort(), [...IDS].sort(), 'a budget for each of the thirteen models');
   for (const id of IDS) assert.deepEqual([B.model[id].parked, B.model[id].burnt, B.model[id].proxy], WANT[id], id);
   assert.equal(IDS.reduce((s, id) => s + B.model[id].parked, 0), 92544, 'the thirteen whole models together');
+  // wave 18: the wreck that has not burnt (state 'wrecked') is a whole car with some of its panes gone and flat tyres: it may cost what a whole car
+  // may, not a triangle more, and the three rows of a model are all there
+  for (const id of IDS) {
+    assert.deepEqual(Object.keys(B.model[id]).sort(), ['burnt', 'parked', 'proxy', 'wrecked'], id + ': parked, burnt, wrecked and the proxy');
+    assert.equal(B.model[id].wrecked, B.model[id].parked, id + ': a wreck costs what a whole car may');
+  }
   // per map: the triangles of the fleet in the main pass, its draw calls (one per chunk of 30 m with a vehicle), its proxy shapes
   const MAPS = {
     block: [113148, 7, 4960], port: [32240, 3, 1216], factory: [23592, 3, 900], oldtown: [8076, 1, 316], railyard: [7948, 1, 316],
@@ -248,4 +254,55 @@ test('fleet: CABIN gives the closed models their rows of seats, and the two open
   assert.deepEqual(core.CABIN.model3.seats, [2, 3]);
   assert.deepEqual(core.CABIN.semi.seats, [2]);
   assert.ok(core.CABIN.cyberbus.rows >= 5 && core.CABIN.cyberbus.rows > Math.max(...closed.filter((v) => v.id !== 'cyberbus').map((v) => core.CABIN[v.id].rows)));
+});
+
+// ---- wave 18: the cabin box of a parked car, only for bullets and the eye
+
+test('fleet: CABIN_BOX has the cabin of each of the thirteen models inside its footprint, from 0.9 m up to the roof', () => {
+  assert.deepEqual(Object.keys(core.CABIN_BOX).sort(), [...IDS].sort(), 'an entry for each of the thirteen models');
+  for (const v of FLEET) {
+    const c = core.CABIN_BOX[v.id], f = core.footprintOf(v.id);
+    assert.deepEqual(Object.keys(c).sort(), ['half', 'top', 'x0', 'x1'], v.id);
+    assert.ok(c.x0 < c.x1, v.id + ': the cabin has a length');
+    assert.ok(c.x0 >= -f.length / 2 && c.x1 <= f.length / 2, `${v.id}: inside the length of the model, ${c.x0}..${c.x1} of +-${f.length / 2}`);
+    assert.ok(c.half > 0.5 && c.half <= f.width / 2 + 1e-9, `${v.id}: inside its width, half ${c.half} of ${f.width / 2}`);
+    assert.ok(c.top > core.COLLIDER_H + 0.1, v.id + ': there is a cabin above the lower box: ' + c.top);
+    // the roof of a closed model is its height, to the centimetre; an open one has a roll bar, a cage and a wing about as high
+    assert.ok(Math.abs(c.top - v.height) <= (v.look.open ? 0.15 : 0.011), `${v.id}: the top ${c.top} against the height ${v.height}`);
+  }
+  assert.deepEqual(core.CABIN_BOX.model3, { x0: -1.65, x1: 0.86, half: 0.925, top: 1.44 }, 'a Model 3: from the foot of the rear window to the foot of the windscreen');
+});
+
+test('fleet: cabinBoxOf is the box above colliderOf for the same turn: its sizes along the world axes, its offset from the middle of the car, 0.9 m up to the roof', () => {
+  const c = core.CABIN_BOX.model3, cx = (c.x0 + c.x1) / 2, len = c.x1 - c.x0, wid = 2 * c.half;
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  const k0 = core.cabinBoxOf('model3', 0);
+  assert.deepEqual(Object.keys(k0).sort(), ['ox', 'oz', 'sx', 'sz', 'y0', 'y1']);
+  near(k0.sx, len); near(k0.sz, wid); near(k0.ox, cx); near(k0.oz, 0); near(k0.y0, 0.9); near(k0.y1, 1.44);
+  // nose to +x (yaw 0): the cabin is behind the middle of the car (a negative x); nose to -x (PI): the other way round, on the +x side
+  const kPi = core.cabinBoxOf('model3', Math.PI);
+  near(kPi.sx, len); near(kPi.ox, -cx); near(kPi.oz, 0);
+  // nose to -z (PI/2, as World.box ry and the pieces of a layout): the cabin is toward +z, the sides swap; nose to +z (-PI/2): toward -z
+  const k1 = core.cabinBoxOf('model3', Math.PI / 2), k3 = core.cabinBoxOf('model3', -Math.PI / 2);
+  near(k1.sx, wid); near(k1.sz, len); near(k1.ox, 0); near(k1.oz, -cx);
+  near(k3.sx, wid); near(k3.sz, len); near(k3.ox, 0); near(k3.oz, cx);
+  assert.deepEqual(core.cabinBoxOf('model3', 3 * Math.PI / 2), k3);
+  assert.deepEqual(core.cabinBoxOf('model3', 0.6), k0, '34 degrees: the nearest quarter, as colliderOf says');
+  assert.deepEqual(core.cabinBoxOf('model3', Math.PI / 2 - 0.6), k1);
+  assert.deepEqual(core.cabinBoxOf('model3'), k0, 'no yaw is yaw 0');
+  assert.equal(core.cabinBoxOf('nope', 0), null);
+  assert.throws(() => core.cabinBoxOf('model3', NaN), /yaw/);
+  assert.throws(() => core.cabinBoxOf('model3', 'x'), /yaw/);
+  // standing on the lower box of every model at every quarter: inside it along the ground, and its floor is the top of the lower box
+  for (const v of FLEET) {
+    for (let q = 0; q < 4; q++) {
+      const k = core.cabinBoxOf(v.id, q * Math.PI / 2), low = core.colliderOf(v.id, q * Math.PI / 2);
+      assert.ok(Math.abs(k.ox) + k.sx / 2 <= low.sx / 2 + 1e-9 && Math.abs(k.oz) + k.sz / 2 <= low.sz / 2 + 1e-9, `${v.id} q${q}: the cabin stands inside the lower box`);
+      assert.equal(k.y0, low.h, v.id + ': the floor of the cabin is the top of the lower box');
+      assert.ok(k.y1 > k.y0 + 0.1, v.id + ': above it');
+      assert.ok(k.ox === 0 || k.oz === 0, v.id + ': the offset is along the nose, which is along an axis');
+    }
+  }
+  // colliderOf is what it was: the lower box, 0.9 m, no flag, no cabin
+  assert.deepEqual(core.colliderOf('model3', 0), { sx: 4.72, sz: 1.85, h: 0.9 });
 });

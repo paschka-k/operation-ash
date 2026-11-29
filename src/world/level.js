@@ -18,7 +18,7 @@ import { routesFor, onRoute, ROUTE_KEEP_CLEAR } from '../core/routes.js';
 import { generateLayout, pieceSeed } from '../core/mapgen.js';
 import { buildGenerated, placeLayout, MAP_SEEDS } from './mapbuild.js';
 import { buildVehicle } from './fleet.js';
-import { vehicleOf, pickVehicle, placeOf, colliderOf, footprintOf, noseAlongX, quarterOf } from '../core/fleet.js';
+import { vehicleOf, pickVehicle, placeOf, colliderOf, cabinBoxOf, footprintOf, noseAlongX, quarterOf } from '../core/fleet.js';
 
 const STOREY = 3.4;
 
@@ -55,6 +55,9 @@ function parkedBoxes(v) {
     default: return [[-L, L, 0, colliderOf(v.id).h, hw]];
   }
 }
+
+/** The yaw a street car of the block is drawn at: its nose to +x along x, to -z across, the other way round when flipped (World.car). */
+const streetYaw = (alongX, flip) => (alongX ? 0 : Math.PI / 2) + (flip ? Math.PI : 0);
 
 /** The seed of a street spot of the block, from where it is (never world.rng: its calls are the block's looks): a layout piece's seed, number 0. */
 const spotSeed = (cx, cz) => pieceSeed({ x: cx, z: cz }, 0);
@@ -753,16 +756,18 @@ export class World {
 
   /**
    * A car on a street of the block, drawn as a model of the set (world/fleet.js) and boxed as that model: its
-   * footprint turned by yaw, 0.9 m high (core/fleet colliderOf; wave 17, it was 4.3 x 1.8 whatever the model).
+   * footprint turned by yaw, 0.9 m high (core/fleet colliderOf; wave 17, it was 4.3 x 1.8 whatever the model), and
+   * its cabin above that box, for bullets and the eye only (cabinBoxOf, wave 18). Returns the lower box.
    * look: {id, state, paint, flip, tarp}; without it the model comes from the spot's own seed (never
-   * world.rng) and a car in metalChar is a burnt one.
+   * world.rng) and a car in metalChar is a burnt one; state 'wrecked' is a wreck that has not burnt.
    */
   car(cx, cz, yaw = 0, paint = this.m.metalChar, look = null) {
     const id = this._modelAt(cx, cz, look), alongX = noseAlongX(yaw);
     const k = colliderOf(id, yaw);
-    // collider covers body and cabin
+    // the lower box walls the body in; the cabin above it only meets a bullet or a look
     const c = makeBox(cx, k.h / 2, cz, k.sx, k.h, k.sz, { kind: 'metal' });
     this.addCollider(c);
+    this._cabin(id, cx, cz, streetYaw(alongX, look && look.flip));
     // the two small objects the cabin of the old box car counted for countVisibleItems
     if (this.items) for (let n = 0; n < 2; n++) this.items.push(cx + (alongX ? -0.2 : 0), 1.1, cz + (alongX ? 0 : -0.2));
     this._parked(id, cx, cz, alongX, paint, look);
@@ -776,8 +781,20 @@ export class World {
     const k = colliderOf(id, yaw);
     const c = makeBox(cx, k.h / 2, cz, k.sx, k.h, k.sz, { kind: 'metal' });
     this.addCollider(c);
+    this._cabin(id, cx, cz, streetYaw(alongX, look && look.flip));
     this._parked(id, cx, cz, alongX, paint, { tarp: 1 + (Math.round(Math.abs(cx * 3 + cz * 7)) % 4), state: 'parked', ...(look || {}) });
     return c;
+  }
+
+  /**
+   * The cabin of a model standing at (cx, cz) with its nose turned to yaw: a box above its lower box, only for bullets and the eye
+   * (core/fleet cabinBoxOf; bodies, the bots' grid and the cover points do not see it). Returns it.
+   */
+  _cabin(id, cx, cz, yaw) {
+    const k = cabinBoxOf(id, yaw);
+    const box = makeBox(cx + k.ox, (k.y0 + k.y1) / 2, cz + k.oz, k.sx, k.y1 - k.y0, k.sz, { kind: 'metal', bulletOnly: true });
+    this.addCollider(box);
+    return box;
   }
 
   /** The model of a street spot of the block (car, coveredCar): the id its look names, else the one the spot's seed picks. */
@@ -792,7 +809,7 @@ export class World {
     const seed = spotSeed(cx, cz);
     const name = Object.keys(this.m).find((k) => this.m[k] === mat);
     const state = o.state || (mat === this.m.metalChar ? 'burnt' : 'parked');
-    const yaw = (alongX ? 0 : Math.PI / 2) + (o.flip ? Math.PI : 0);
+    const yaw = streetYaw(alongX, o.flip);
     const want = PAINT_BY_MAT[name], v = vehicleOf(id);
     const paint = o.paint || (v.look.paints.includes(want) ? want : undefined);
     buildVehicle(this, id, { x: cx, z: cz, yaw, state, paint, tarp: o.tarp, seed });
@@ -822,6 +839,7 @@ export class World {
         const cx = p.x + lx * co, cz = p.z - lx * si;
         this.addCollider(makeBox(cx, (y0 + y1) / 2, cz, along ? lw : hw * 2, y1 - y0, along ? hw * 2 : lw, { kind: 'metal' }));
       }
+      this._cabin(p.id, p.x, p.z, p.yaw);
       buildVehicle(this, p.id, { x: p.x, z: p.z, yaw: p.yaw, paint: p.paint });
     }
   }
@@ -1190,7 +1208,7 @@ export class World {
     this.car(-3.2, -12, Math.PI / 2, m.metalRed, { id: 'modelY', state: 'burnt' });
     this.coveredCar(0, 24, Math.PI / 2, m.metalChar, { id: 'roadster08', paint: 'green' });
     this.coveredCar(-20, -4, 0, m.metalGray, { id: 'cyber3', paint: 'steel' });
-    this.car(20, 4.2, 0, m.metalChar, { id: 'model3', state: 'burnt', flip: true });
+    this.car(20, 4.2, 0, m.metalChar, { id: 'model3', state: 'wrecked', paint: 'blue', flip: true });
     this.car(3.4, -30, Math.PI / 2, m.metalYellow, { id: 'roadster26', paint: 'white', flip: true });
     this.crater(-2, 0, 3.2);
     this.crater(15, -2, 2.4);

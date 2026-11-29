@@ -19,13 +19,13 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { layoutColliders, buildingColliders, buildingOpenings, PIECE_SHAPES, STOREY, surfaceOf, pieceSeed } from '../core/mapgen.js';
+import { layoutColliders, buildingColliders, buildingOpenings, PIECE_SHAPES, STOREY, surfaceOf, vehicleLook } from '../core/mapgen.js';
 import { MAP_IDS } from '../core/maps.js';
 import { atmosphereFor } from '../core/atmosphere.js';
 import { pbrMaterial, themeTextureSet } from '../render/materials.js';
 import { addInteriors, addDetails, decorMaterials } from './details.js';
 import { buildVehicle } from './fleet.js';
-import { pickPaint, vehicleOf, quarterOf } from '../core/fleet.js';
+import { vehicleOf, quarterOf } from '../core/fleet.js';
 
 const QUARTER = Math.PI / 2;
 const TAU = Math.PI * 2;
@@ -294,27 +294,18 @@ function oquad(w, p, cx, cy, cz, sw, sh, mat, ry = 0, rx = 0) {
   place(w, p, g, mat);
 }
 
-/** The paint of a parked model by the look of its piece (char: burnt). */
-const PIECE_PAINT = { metalGray: 'silver', metalRed: 'red', metalYellow: 'white' };
-
 /**
- * A car or bus piece drawn as the model of the set (wave 15, world/fleet.js) the layout chose for it: p.model,
- * whose footprint is the piece's collider (core/mapgen standVehicle). The nose turns by the piece's yaw, half
- * of them the other way. Burnt where a fire of the layout burns on it or its look is char. Returns false when
+ * A car or bus piece drawn as the model of the set (wave 15, world/fleet.js) the layout chose for it: p.model, whose footprint is the
+ * piece's collider (core/mapgen standVehicle). How it stands and in what state is core/mapgen vehicleLook's (wave 18): the nose turns
+ * by the piece's yaw, half of them the other way; burnt where a fire of the layout burns on it, wrecked where its metal is scorched or
+ * by its seed, the others whole, every third under a tarpaulin. Nothing of it draws a random number of the world. Returns false when
  * the layout gave it no model (the caller draws the shape).
  */
 function fleetPiece(w, p, i) {
-  const id = p.model;
-  if (!id) return false;
-  const seed = pieceSeed(p, i), bus = p.type === 'bus';
-  const fire = (w.layout.fires || []).some((f) => Math.abs(f.x - p.x) < 0.3 && Math.abs(f.z - p.z) < 0.3);
-  const burnt = fire || p.kind === 'metalChar';
-  const yaw = quarterOf(p.yaw) * QUARTER + (seed % 2 ? Math.PI : 0);
-  const tarp = !burnt && !bus && i % 3 === 0 ? 1 + (Math.abs(seed) % 4) : 0;
-  const v = vehicleOf(id), want = PIECE_PAINT[p.kind];
-  // the piece's colour when the model comes in it, else one of the model's own
-  const paint = burnt ? undefined : v.look.paints.includes(want) ? want : pickPaint(id, seed);
-  buildVehicle(w, id, { x: p.x, y: p.y || 0, z: p.z, yaw, state: burnt ? 'burnt' : 'parked', paint, tarp, seed });
+  const look = vehicleLook(p, i, w.layout.fires || []);
+  if (!look) return false;
+  const v = vehicleOf(look.id), bus = p.type === 'bus';
+  buildVehicle(w, look.id, look);
   if (!v.look.open) snowCap(w, p, 0, v.height - 0.02, 0, v.length * (bus ? 0.9 : 0.3), v.width * 0.55);
   return true;
 }
@@ -337,8 +328,9 @@ export function drawPieceShape(w, p, mat) {
   for (const c of PIECE_SHAPES[p.type](p)) drawBox(w, c, mat);
 }
 
-/** Draw a collider box as it is. */
+/** Draw a collider box as it is (a box that is only for bullets, the cabin of a car, is not a thing to see: the model is). */
 function drawBox(w, c, mat) {
+  if (c.bulletOnly) return;
   w.box((c.minX + c.maxX) / 2, (c.minY + c.maxY) / 2, (c.minZ + c.maxZ) / 2, c.maxX - c.minX, c.maxY - c.minY, c.maxZ - c.minZ, mat, vis);
 }
 
@@ -1705,7 +1697,7 @@ export function placeLayout(w) {
   L.fires.forEach((f, i) => {
     let y = 0;
     for (const c of w.colliders) {
-      if (c.solid && c.maxY < 5 && c.maxY > y && f.x > c.minX && f.x < c.maxX && f.z > c.minZ && f.z < c.maxZ) y = c.maxY;
+      if (c.solid && !c.bulletOnly && c.maxY < 5 && c.maxY > y && f.x > c.minX && f.x < c.maxX && f.z > c.minZ && f.z < c.maxZ) y = c.maxY;
     }
     w.game.fx.fire(f.x, y + 0.15, f.z, f.s, -1, i < 2);
   });
